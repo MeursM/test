@@ -1,16 +1,21 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { PLAYERS } from '../constants';
-import { Tournament, TournamentMatch } from '../types';
+import { PLAYERS, getPreferredEdition, setPreferredEdition } from '../constants';
+import { Tournament, TournamentMatch, Edition } from '../types';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { getTournaments, saveTournament, deleteTournamentFromSheet } from '../services/sheetsService';
-import { Loader2, RefreshCw, Trophy, Users, Calendar, Trash2, Plus } from 'lucide-react';
+import { EditionSwitch } from '../components/ui/EditionSwitch';
+import { getTournaments, saveTournament, deleteTournamentFromSheet, isDemoMode } from '../services/sheetsService';
+import { Loader2, RefreshCw, Trophy, Users, Calendar, Trash2, Plus, Settings } from 'lucide-react';
+import { SheetSettingsModal } from '../components/SheetSettingsModal';
 
 export const TournamentHub: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [globalEdition, setGlobalEdition] = useState<Edition>(() => getPreferredEdition());
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [reRenderTrigger, setReRenderTrigger] = useState(0);
   const [activeTournament, setActiveTournament] = useState<Tournament | null>(null);
   const [allTournaments, setAllTournaments] = useState<Tournament[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -66,7 +71,7 @@ export const TournamentHub: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [reRenderTrigger]);
 
   useEffect(() => {
     fetchTournaments();
@@ -540,6 +545,7 @@ export const TournamentHub: React.FC = () => {
      
      navigate('/', { 
        state: {
+         edition: globalEdition,
          player1: m.player1,
          player2: m.player2,
          tournamentId: activeTournament.id,
@@ -566,14 +572,14 @@ export const TournamentHub: React.FC = () => {
       
       return (
         <div className="mb-8">
-           <h3 className="text-war-red font-orbitron font-bold uppercase mb-4 sticky left-0">{title}</h3>
-           <div className="flex gap-8 min-w-max">
+           <h3 className="text-white font-display text-base font-bold uppercase tracking-wide mb-3 pb-1.5 border-b border-white/10 sticky left-0">{title}</h3>
+           <div className="flex gap-6 min-w-max pb-2">
               {activeRoundIndices.map((roundIdx, displayIdx) => {
                  const roundMatches = visibleMatches.filter(m => m.roundIndex === roundIdx);
                  
                  return (
-                   <div key={roundIdx} className="flex flex-col justify-around gap-8 w-64">
-                      <div className="text-center text-zinc-500 font-orbitron text-xs font-bold uppercase mb-4 bg-black/40 p-1 rounded">
+                   <div key={roundIdx} className="flex flex-col justify-around gap-5 w-64">
+                      <div className="text-center text-slate-400 font-sans text-xs font-medium py-1.5 rounded-lg bg-war-panel border border-white/10">
                         Round {displayIdx + 1}
                       </div>
                       {roundMatches.map(m => {
@@ -587,19 +593,28 @@ export const TournamentHub: React.FC = () => {
                              key={m.id} 
                              onClick={() => isReady && startMatch(m)}
                              className={`
-                               relative p-3 rounded border transition-all 
-                               ${isComplete ? 'bg-green-900/10 border-green-900/30' : isReady ? 'bg-war-panel border-war-red cursor-pointer hover:bg-zinc-800 hover:scale-[1.02] shadow-[0_0_10px_rgba(255,45,45,0.2)]' : 'bg-zinc-900 border-zinc-800 opacity-60'}
+                               relative p-3.5 rounded-xl border transition-colors
+                               ${isComplete
+                                 ? 'bg-emerald-500/[0.06] border-emerald-500/25'
+                                 : isReady
+                                   ? 'bg-war-panel border-war-red/70 cursor-pointer hover:bg-war-surface'
+                                   : 'bg-war-panel/50 border-white/10 opacity-60'}
                              `}
                           >
-                             <div className={`text-sm font-bold flex justify-between ${p1Won ? 'text-green-400' : p2Won ? 'text-red-900 line-through opacity-50' : 'text-zinc-300'}`}>
-                               <span>{m.player1 || 'Waiting...'}</span>
-                               {p1Won && <span>✓</span>}
+                             <div className={`text-sm font-semibold flex justify-between items-center gap-2 ${p1Won ? 'text-emerald-400' : p2Won ? 'text-slate-500 line-through' : 'text-slate-200'}`}>
+                               <span className="truncate">{m.player1 || 'Waiting...'}</span>
+                               {p1Won && <span className="text-xs font-mono shrink-0">WIN</span>}
                              </div>
-                             <div className="h-px bg-zinc-700 my-2"></div>
-                             <div className={`text-sm font-bold flex justify-between ${p2Won ? 'text-green-400' : p1Won ? 'text-red-900 line-through opacity-50' : 'text-zinc-300'}`}>
-                               <span>{m.player2 || 'Waiting...'}</span>
-                               {p2Won && <span>✓</span>}
+                             <div className="h-px bg-white/10 my-2.5"></div>
+                             <div className={`text-sm font-semibold flex justify-between items-center gap-2 ${p2Won ? 'text-emerald-400' : p1Won ? 'text-slate-500 line-through' : 'text-slate-200'}`}>
+                               <span className="truncate">{m.player2 || 'Waiting...'}</span>
+                               {p2Won && <span className="text-xs font-mono shrink-0">WIN</span>}
                              </div>
+                             {isReady && (
+                               <div className="mt-2.5 pt-2 border-t border-white/5 text-[11px] font-medium text-war-red">
+                                 Tap to score match &rarr;
+                               </div>
+                             )}
                           </div>
                         );
                       })}
@@ -612,110 +627,144 @@ export const TournamentHub: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-war-dark pb-20 p-4">
-      {/* Syncing Overlay */}
+    <div className="min-h-screen bg-war-dark text-slate-100 pb-16">
+      {/* Syncing Toast */}
       {isSaving && (
-        <div className="fixed top-4 right-4 z-[100] bg-war-panel border border-war-red/50 rounded-lg px-4 py-2 shadow-lg flex items-center gap-3 animate-pulse">
+        <div className="fixed bottom-4 right-4 z-[100] bg-war-panel border border-white/15 rounded-xl px-4 py-2.5 shadow-xl flex items-center gap-2.5">
           <Loader2 className="w-4 h-4 animate-spin text-war-red" />
-          <span className="text-xs font-orbitron text-white uppercase tracking-wider">Syncing with Sheets...</span>
+          <span className="text-xs font-medium text-white">Syncing bracket...</span>
         </div>
       )}
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-            <div className="bg-war-panel border border-red-900/50 rounded-lg p-6 max-w-md w-full shadow-[0_0_20px_rgba(255,45,45,0.1)]">
-                <h3 className="text-xl font-orbitron font-bold text-white mb-2">Delete Tournament?</h3>
-                <p className="text-zinc-400 mb-6 text-sm">
-                    Are you sure you want to delete <span className="text-white font-bold">{activeTournament?.name}</span>? 
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="bg-war-panel border border-white/10 rounded-xl p-6 max-w-md w-full shadow-2xl">
+                <h3 className="text-xl font-display font-bold text-white mb-2">Delete Tournament?</h3>
+                <p className="text-slate-400 mb-6 text-sm leading-relaxed">
+                    Are you sure you want to delete <span className="text-white font-semibold">{activeTournament?.name}</span>? 
                     This action cannot be undone and all bracket progress will be lost.
                 </p>
-                <div className="flex gap-3 justify-end">
-                    <Button variant="secondary" onClick={() => setShowDeleteModal(false)} className="text-xs">Cancel</Button>
-                    <Button variant="danger" onClick={confirmDelete} className="text-xs bg-red-600 hover:bg-red-700" disabled={isSaving}>
-                      {isSaving ? <Loader2 className="w-3 h-3 animate-spin mr-2" /> : null}
-                      Yes, Delete It
+                <div className="flex gap-2 justify-end">
+                    <Button variant="secondary" onClick={() => setShowDeleteModal(false)}>Cancel</Button>
+                    <Button variant="danger" onClick={confirmDelete} disabled={isSaving}>
+                      {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      Delete Bracket
                     </Button>
                 </div>
             </div>
         </div>
       )}
 
-      <header className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-orbitron font-bold text-war-red">
-          TOURNAMENT<span className="text-white">HUB</span>
-        </h1>
-        <div className="flex gap-2">
-          {view !== 'list' && (
-            <Button variant="secondary" onClick={handleBackToList} className="text-xs py-2 px-3">
-              &larr; All Brackets
-            </Button>
-          )}
-          <Button variant="secondary" onClick={() => navigate('/')} className="text-xs py-2 px-3">App</Button>
+      <header className="sticky top-0 z-30 h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
+              TOURNAMENT<span className="text-war-red">HUB</span>
+            </h1>
+            <span className="hidden sm:inline-block text-[11px] font-mono text-slate-500 whitespace-nowrap">
+              {isDemoMode() ? 'DEMO' : 'SHEETS'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <EditionSwitch
+              value={globalEdition}
+              onChange={(ed: Edition) => {
+                setPreferredEdition(ed);
+                setGlobalEdition(ed);
+              }}
+              compact
+            />
+            <button
+              type="button"
+              aria-label="Sync & Storage Settings"
+              onClick={() => setIsSettingsOpen(true)}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            {view !== 'list' && (
+              <button
+                type="button"
+                onClick={handleBackToList}
+                className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+              >
+                &larr; Brackets
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+            >
+              &larr; Match
+            </button>
+          </div>
         </div>
       </header>
 
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5">
       {isLoading ? (
-        <div className="flex flex-col items-center justify-center py-20 text-zinc-500">
-          <Loader2 className="w-10 h-10 animate-spin mb-4 text-war-red" />
-          <p className="font-orbitron text-sm uppercase tracking-widest">Loading Brackets...</p>
+        <div className="flex flex-col items-center justify-center py-20 text-slate-400">
+          <Loader2 className="w-8 h-8 animate-spin mb-3 text-war-red" />
+          <p className="text-sm">Loading brackets...</p>
         </div>
       ) : view === 'list' ? (
-        <div className="max-w-4xl mx-auto animate-fade-in">
-          <div className="flex justify-between items-center mb-6">
-            <h2 className="text-xl font-orbitron text-white uppercase tracking-tight">Active Brackets</h2>
+        <div className="max-w-4xl mx-auto space-y-5">
+          <div className="flex justify-between items-center gap-3">
+            <h2 className="text-xl font-display font-bold text-white tracking-wide">Active Brackets</h2>
             <div className="flex gap-2">
               <button 
+                type="button"
                 onClick={fetchTournaments}
-                className="p-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-400 transition-colors"
+                className="min-h-[42px] w-[42px] flex items-center justify-center bg-war-panel border border-white/10 hover:border-white/25 rounded-lg text-slate-300 hover:text-white transition-colors"
                 title="Refresh"
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
-              <Button onClick={() => setView('create')} className="text-xs">
-                <Plus className="w-4 h-4 mr-2" /> New Bracket
+              <Button onClick={() => setView('create')}>
+                <Plus className="w-4 h-4" /> New Bracket
               </Button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {allTournaments.length === 0 ? (
-              <div className="col-span-full bg-war-panel border border-zinc-800 rounded-xl p-12 text-center">
-                <Trophy className="w-12 h-12 text-zinc-700 mx-auto mb-4" />
-                <p className="text-zinc-500 font-orbitron text-sm uppercase">No tournaments found</p>
-                <Button onClick={() => setView('create')} variant="secondary" className="mt-4 text-xs">Create the first one</Button>
+              <div className="col-span-full bg-war-panel border border-white/10 rounded-xl p-12 text-center">
+                <Trophy className="w-10 h-10 text-slate-600 mx-auto mb-3" />
+                <p className="text-slate-400 text-sm mb-4">No tournaments found.</p>
+                <Button onClick={() => setView('create')} variant="secondary">Create First Bracket</Button>
               </div>
             ) : (
               allTournaments.sort((a,b) => new Date(b.dateCreated).getTime() - new Date(a.dateCreated).getTime()).map(t => (
                 <div 
                   key={t.id}
                   onClick={() => selectTournament(t)}
-                  className="bg-war-panel border border-zinc-700 rounded-xl p-5 cursor-pointer hover:border-war-red transition-all group shadow-lg"
+                  className="bg-war-panel border border-white/10 rounded-xl p-5 cursor-pointer hover:border-white/25 transition-colors group"
                 >
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 className="text-lg font-orbitron font-bold text-white group-hover:text-war-red transition-colors">{t.name}</h3>
+                  <div className="flex justify-between items-start mb-4 gap-3">
+                    <div className="min-w-0">
+                      <h3 className="text-lg font-display font-bold text-white group-hover:text-war-red transition-colors truncate">{t.name}</h3>
                       <div className="flex items-center gap-3 mt-1">
-                        <span className={`text-[10px] px-2 py-0.5 rounded uppercase font-bold ${t.type === 'double' ? 'bg-indigo-900/30 text-indigo-300 border border-indigo-800' : 'bg-amber-900/30 text-amber-300 border border-amber-800'}`}>
+                        <span className="text-xs px-2 py-0.5 rounded-md font-medium bg-war-surface text-slate-300 border border-white/10 capitalize">
                           {t.type} Elim
                         </span>
-                        <span className="text-[10px] text-zinc-500 flex items-center gap-1">
-                          <Calendar className="w-3 h-3" /> {new Date(t.dateCreated).toLocaleDateString()}
+                        <span className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5" /> {new Date(t.dateCreated).toLocaleDateString()}
                         </span>
                       </div>
                     </div>
-                    <Trophy className="w-6 h-6 text-zinc-700 group-hover:text-war-red transition-colors" />
+                    <Trophy className="w-5 h-5 text-slate-600 group-hover:text-war-red transition-colors shrink-0" />
                   </div>
                   
-                  <div className="flex items-center justify-between text-xs text-zinc-400 bg-black/20 p-2 rounded border border-zinc-800">
-                    <div className="flex items-center gap-2">
-                      <Users className="w-3 h-3" />
+                  <div className="flex items-center justify-between text-xs text-slate-300 bg-war-surface px-3 py-2.5 rounded-lg border border-white/5">
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      <Users className="w-3.5 h-3.5 text-slate-400" />
                       <span>{t.participants.length} Players</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className={`w-2 h-2 rounded-full ${t.status === 'active' ? 'bg-green-500 animate-pulse' : 'bg-zinc-600'}`}></div>
-                      <span className="uppercase font-bold text-[10px]">{t.status}</span>
-                    </div>
+                    <span className={`uppercase font-mono text-[11px] font-semibold ${t.status === 'active' ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {t.status}
+                    </span>
                   </div>
                 </div>
               ))
@@ -723,33 +772,48 @@ export const TournamentHub: React.FC = () => {
           </div>
         </div>
       ) : view === 'create' ? (
-        <div className="bg-war-panel border border-zinc-700 rounded-lg p-6 max-w-2xl mx-auto shadow-xl animate-fade-in">
-           <div className="flex items-center gap-3 mb-6">
+        <div className="bg-war-panel border border-white/10 rounded-xl p-5 sm:p-6 max-w-2xl mx-auto">
+           <div className="flex items-center gap-3 mb-6 pb-4 border-b border-white/10">
              <div className="p-2 bg-war-red/10 rounded-lg">
-               <Trophy className="w-6 h-6 text-war-red" />
+               <Trophy className="w-5 h-5 text-war-red" />
              </div>
-             <h2 className="text-xl font-orbitron text-white">Create New Tournament</h2>
+             <h2 className="text-xl font-display font-bold text-white">Create New Tournament</h2>
            </div>
            
-           <div className="space-y-4">
-             <Input label="Tournament Name" value={newTourneyName} onChange={e => setNewTourneyName(e.target.value)} placeholder="e.g. Summer Slam 2024" />
+           <div className="space-y-5">
+             <Input label="Tournament Name" value={newTourneyName} onChange={e => setNewTourneyName(e.target.value)} placeholder="e.g. Summer Slam 2026" />
              
-             <div className="flex flex-col gap-1">
-               <label className="text-war-gray text-xs font-orbitron uppercase">Format</label>
-               <div className="flex gap-2">
-                 <button onClick={() => setTourneyType('single')} className={`flex-1 py-2 rounded border transition-all font-orbitron text-xs uppercase ${tourneyType === 'single' ? 'bg-war-red border-war-red text-white shadow-[0_0_10px_rgba(255,45,45,0.3)]' : 'bg-zinc-800 border-zinc-700 text-gray-400'}`}>Single Elimination</button>
-                 <button onClick={() => setTourneyType('double')} className={`flex-1 py-2 rounded border transition-all font-orbitron text-xs uppercase ${tourneyType === 'double' ? 'bg-war-red border-war-red text-white shadow-[0_0_10px_rgba(255,45,45,0.3)]' : 'bg-zinc-800 border-zinc-700 text-gray-400'}`}>Double Elimination</button>
+             <div className="flex flex-col gap-1.5">
+               <label className="text-slate-400 text-xs font-medium tracking-wide">Format</label>
+               <div className="grid grid-cols-2 gap-2">
+                 <button
+                   type="button"
+                   onClick={() => setTourneyType('single')}
+                   className={`min-h-[44px] rounded-lg border transition-colors text-xs font-semibold ${tourneyType === 'single' ? 'bg-war-red border-war-red text-white' : 'bg-war-surface border-white/10 text-slate-300 hover:text-white'}`}
+                 >
+                   Single Elimination
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => setTourneyType('double')}
+                   className={`min-h-[44px] rounded-lg border transition-colors text-xs font-semibold ${tourneyType === 'double' ? 'bg-war-red border-war-red text-white' : 'bg-war-surface border-white/10 text-slate-300 hover:text-white'}`}
+                 >
+                   Double Elimination
+                 </button>
                </div>
              </div>
 
-             <div className="flex flex-col gap-1">
-               <label className="text-war-gray text-xs font-orbitron uppercase">Participants ({selectedPlayers.length})</label>
-               <div className="grid grid-cols-2 md:grid-cols-4 gap-2 bg-zinc-900 p-3 rounded border border-zinc-800 max-h-40 overflow-y-auto">
+             <div className="flex flex-col gap-1.5">
+               <label className="text-slate-400 text-xs font-medium tracking-wide">
+                 Participants <span className="font-mono tabular-nums text-slate-300">({selectedPlayers.length})</span>
+               </label>
+               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-war-surface p-3 rounded-xl border border-white/10 max-h-56 overflow-y-auto">
                  {PLAYERS.map(p => (
                    <button 
-                     key={p} 
+                     key={p}
+                     type="button"
                      onClick={() => handlePlayerToggle(p)}
-                     className={`text-xs p-2 rounded text-left transition-colors font-medium ${selectedPlayers.includes(p) ? 'bg-green-900/50 text-green-200 border border-green-700' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'}`}
+                     className={`min-h-[40px] text-xs px-3 rounded-lg text-left transition-colors font-medium border ${selectedPlayers.includes(p) ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : 'bg-war-panel border-white/10 text-slate-300 hover:text-white'}`}
                    >
                      {p}
                    </button>
@@ -757,34 +821,38 @@ export const TournamentHub: React.FC = () => {
                </div>
              </div>
 
-             <Button onClick={createTournament} className="w-full mt-4" disabled={isSaving}>
-               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Plus className="w-4 h-4 mr-2" />}
-               Generate & Share Bracket
-             </Button>
-             <Button variant="secondary" onClick={() => setView('list')} className="w-full">Cancel</Button>
+             <div className="flex flex-col sm:flex-row gap-2 pt-2">
+               <Button variant="secondary" onClick={() => setView('list')} className="sm:flex-1">Cancel</Button>
+               <Button onClick={createTournament} className="sm:flex-[2]" disabled={isSaving}>
+                 {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                 Generate Bracket
+               </Button>
+             </div>
            </div>
         </div>
       ) : (
-        <div className="animate-fade-in overflow-x-auto">
-           {/* Sticky header updated with z-index and background to ensure clickable buttons */}
-           <div className="flex justify-between items-center mb-4 min-w-[600px] sticky left-0 z-10 bg-war-dark p-2 border-b border-zinc-800">
+        <div className="overflow-x-auto">
+           <div className="flex justify-between items-center mb-6 pb-3 border-b border-white/10 min-w-[300px] sticky left-0 z-10 bg-war-dark">
              <div>
                <div className="flex items-center gap-2">
-                 <h2 className="text-2xl font-bold font-orbitron text-white">{activeTournament?.name}</h2>
+                 <h2 className="text-2xl font-bold font-display text-white">{activeTournament?.name}</h2>
                  {isSaving && <Loader2 className="w-4 h-4 animate-spin text-war-red" />}
                </div>
-               <div className="text-xs text-zinc-500">Status: {activeTournament?.status} | Type: {activeTournament?.type}</div>
+               <div className="text-xs text-slate-400 capitalize mt-0.5">
+                 {activeTournament?.status} · {activeTournament?.type} Elimination
+               </div>
              </div>
              <div className="flex gap-2">
                <button 
+                 type="button"
                  onClick={fetchTournaments}
-                 className="p-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg text-zinc-400 transition-colors"
+                 className="min-h-[40px] w-[40px] flex items-center justify-center bg-war-panel border border-white/10 hover:border-white/25 rounded-lg text-slate-300 hover:text-white transition-colors"
                  title="Sync"
                >
                  <RefreshCw className="w-4 h-4" />
                </button>
-               <Button variant="danger" onClick={() => setShowDeleteModal(true)} className="text-xs py-1 px-3 bg-red-800 hover:bg-red-700 text-white border-red-900 shadow-lg">
-                 <Trash2 className="w-3 h-3 mr-2" /> Delete
+               <Button variant="danger" onClick={() => setShowDeleteModal(true)} className="px-3">
+                 <Trash2 className="w-4 h-4" /> Delete
                </Button>
              </div>
            </div>
@@ -801,6 +869,13 @@ export const TournamentHub: React.FC = () => {
            )}
         </div>
       )}
+      </main>
+      <SheetSettingsModal 
+         isOpen={isSettingsOpen} 
+         onClose={() => setIsSettingsOpen(false)} 
+         onSettingsChanged={() => setReRenderTrigger(prev => prev + 1)}
+      />
     </div>
   );
 };
+

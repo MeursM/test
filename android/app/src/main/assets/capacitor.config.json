@@ -1,0 +1,6 @@
+{
+	"appId": "com.battleforge.matchlogger",
+	"appName": "Battleforge",
+	"webDir": "dist",
+	"bundledWebRuntime": false
+}

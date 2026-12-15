@@ -1,14 +1,42 @@
+import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole } from '../types';
+import { getEditionRules, capRoundSecondary } from '../constants';
 
+// Get the current configured Script URL or fallback to default
+export const getGoogleScriptURL = (): string => {
+  const url = localStorage.getItem('battleforge_google_script_url');
+  if (url === null) {
+    // On first load, we don't force a default to support "Demo Mode first",
+    // but the user can easily paste one. We can return an empty string to mean Demo Mode,
+    // or let's use the DEFAULT_URL as a fallback if they want to.
+    // The instructions said "default to a demo version if they have not created there own sheet with the url".
+    // So we default to returning empty (Demo Mode) unless they explicitly set one,
+    // but we can offer the default one as a template!
+    return '';
+  }
+  return url.trim();
+};
 
-import { GOOGLE_SCRIPT_URL } from '../constants';
-import { MatchState, HistoricalMatch } from '../types';
+export const setGoogleScriptURL = (url: string) => {
+  localStorage.setItem('battleforge_google_script_url', url.trim());
+};
 
-export const submitMatchData = async (matchState: MatchState) => {
-  // Transform the React State Tree into the flat JSON structure expected by the GAS doPost
-  
-  // METADATA PACKING:
-  // Since we can't change the GAS backend easily, we pack tournament data and game mode into the 'primaryMission' string.
-  // Format: "MissionName [TID:123|MID:456|GM:Tournament]"
+export const isDemoMode = (): boolean => {
+  const url = getGoogleScriptURL();
+  if (!url) return true;
+  return localStorage.getItem('battleforge_use_demo_mode') === 'true';
+};
+
+export const setDemoMode = (demo: boolean) => {
+  localStorage.setItem('battleforge_use_demo_mode', demo ? 'true' : 'false');
+};
+
+// Check if network is online
+export const isOnline = (): boolean => {
+  return navigator.onLine;
+};
+
+// --- Helper: Pack MatchState to flatData for Google Apps Script ---
+const transformMatchToFlatData = (matchState: MatchState) => {
   let missionField = matchState.primaryMission;
   const tags = [];
   if (matchState.tournamentId) {
@@ -18,6 +46,11 @@ export const submitMatchData = async (matchState: MatchState) => {
     if (matchState.bracketType) tags.push(`BT:${matchState.bracketType}`);
   }
   tags.push(`GM:${matchState.gameMode}`);
+  tags.push(`ED:${matchState.edition || '10th'}`);
+  if (matchState.p1Role) tags.push(`P1R:${matchState.p1Role}`);
+  if (matchState.p2Role) tags.push(`P2R:${matchState.p2Role}`);
+  if (matchState.p1BattleReady) tags.push(`BR1:1`);
+  if (matchState.p2BattleReady) tags.push(`BR2:1`);
   missionField = `${matchState.primaryMission} [${tags.join('|')}]`;
 
   const flatData: any = {
@@ -29,7 +62,8 @@ export const submitMatchData = async (matchState: MatchState) => {
     detachmentP1: matchState.detachmentP1,
     detachmentP2: matchState.detachmentP2,
     primaryMission: missionField,
-    gameMode: matchState.gameMode, // Still send it separately just in case the backend is updated
+    gameMode: matchState.gameMode,
+    edition: matchState.edition || '10th',
   };
 
   matchState.rounds.forEach((round, index) => {
@@ -45,18 +79,14 @@ export const submitMatchData = async (matchState: MatchState) => {
     flatData[`p1_secondary2_discarded_${i}`] = round.p1.secondary2_discarded;
     flatData[`p1_secondary3_name_${i}`] = round.p1.secondary3_name;
     flatData[`p1_secondary3_pts_${i}`] = round.p1.secondary3_pts;
-    flatData[`p1_secondary_${i}`] = round.p1.secondary1_pts + round.p1.secondary2_pts + (round.p1.secondary3_pts || 0); // Sum needed by backend
+    flatData[`p1_secondary_${i}`] = round.p1.secondary1_pts + round.p1.secondary2_pts + (round.p1.secondary3_pts || 0);
     flatData[`p1_challenger_${i}`] = round.p1.challenger;
     
-    // Calculate Total CP Earned for the round
     const p1CpFromTurn = (round.p1.cpEarnedTurn1 ? 1 : 0) + (round.p1.cpEarnedTurn2 ? 1 : 0);
     const p1CpFromGained = (round.p1.cpGainedTurn1 ? 1 : 0) + (round.p1.cpGainedTurn2 ? 1 : 0);
-    const p1CpFromArmy = round.p1.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val), 0);
+    const p1CpFromArmy = round.p1.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val || '0'), 0);
     flatData[`p1_cp_earned_${i}`] = p1CpFromTurn + p1CpFromGained + p1CpFromArmy;
-    
     flatData[`p1_cp_used_${i}`] = round.p1.cpUsed;
-    
-    // Send arrays for Stratagems/CP - GAS will join them
     flatData[`p1_stratagems_${i}`] = round.p1.stratagems; 
     flatData[`p1_cp_army_${i}`] = round.p1.cpEarnedArmy; 
 
@@ -75,34 +105,186 @@ export const submitMatchData = async (matchState: MatchState) => {
 
     const p2CpFromTurn = (round.p2.cpEarnedTurn1 ? 1 : 0) + (round.p2.cpEarnedTurn2 ? 1 : 0);
     const p2CpFromGained = (round.p2.cpGainedTurn1 ? 1 : 0) + (round.p2.cpGainedTurn2 ? 1 : 0);
-    const p2CpFromArmy = round.p2.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val), 0);
+    const p2CpFromArmy = round.p2.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val || '0'), 0);
     flatData[`p2_cp_earned_${i}`] = p2CpFromTurn + p2CpFromGained + p2CpFromArmy;
-
     flatData[`p2_cp_used_${i}`] = round.p2.cpUsed;
-    
-    // Send arrays for Stratagems/CP
     flatData[`p2_stratagems_${i}`] = round.p2.stratagems;
     flatData[`p2_cp_army_${i}`] = round.p2.cpEarnedArmy;
   });
 
+  return flatData;
+};
+
+// --- Generate Local Historical Match Record ---
+const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
+  const edition: Edition = matchState.edition || '10th';
+  const rules = getEditionRules(edition);
+  let p1Prim = 0, p1Sec = 0, p1Chal = 0;
+  let p2Prim = 0, p2Sec = 0, p2Chal = 0;
+
+  const rawRounds: HistoricalRoundData[] = matchState.rounds.map(r => {
+    const p1RawRoundSec = r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0);
+    const p2RawRoundSec = r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0);
+    const p1RoundSec = capRoundSecondary(p1RawRoundSec, edition);
+    const p2RoundSec = capRoundSecondary(p2RawRoundSec, edition);
+
+    p1Prim += r.p1.primary;
+    p1Sec += p1RoundSec;
+    p1Chal += r.p1.challenger;
+
+    p2Prim += r.p2.primary;
+    p2Sec += p2RoundSec;
+    p2Chal += r.p2.challenger;
+
+    const p1CpFromTurn = (r.p1.cpEarnedTurn1 ? 1 : 0) + (r.p1.cpEarnedTurn2 ? 1 : 0);
+    const p1CpFromGained = (r.p1.cpGainedTurn1 ? 1 : 0) + (r.p1.cpGainedTurn2 ? 1 : 0);
+    const p1CpFromArmy = r.p1.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val || '0'), 0);
+
+    const p2CpFromTurn = (r.p2.cpEarnedTurn1 ? 1 : 0) + (r.p2.cpEarnedTurn2 ? 1 : 0);
+    const p2CpFromGained = (r.p2.cpGainedTurn1 ? 1 : 0) + (r.p2.cpGainedTurn2 ? 1 : 0);
+    const p2CpFromArmy = r.p2.cpEarnedArmy.reduce((sum, val) => sum + parseFloat(val || '0'), 0);
+
+    return {
+      round: r.roundNumber,
+      p1: {
+        primary: r.p1.primary,
+        secondary1Name: r.p1.secondary1_name,
+        secondary1Pts: r.p1.secondary1_pts,
+        secondary1Discarded: r.p1.secondary1_discarded,
+        secondary2Name: r.p1.secondary2_name,
+        secondary2Pts: r.p1.secondary2_pts,
+        secondary2Discarded: r.p1.secondary2_discarded,
+        secondary3Name: r.p1.secondary3_name,
+        secondary3Pts: r.p1.secondary3_pts,
+        secondary: p1RoundSec,
+        challenger: r.p1.challenger,
+        cpEarned: p1CpFromTurn + p1CpFromGained + p1CpFromArmy,
+        cpUsed: r.p1.cpUsed
+      },
+      p2: {
+        primary: r.p2.primary,
+        secondary1Name: r.p2.secondary1_name,
+        secondary1Pts: r.p2.secondary1_pts,
+        secondary1Discarded: r.p2.secondary1_discarded,
+        secondary2Name: r.p2.secondary2_name,
+        secondary2Pts: r.p2.secondary2_pts,
+        secondary2Discarded: r.p2.secondary2_discarded,
+        secondary3Name: r.p2.secondary3_name,
+        secondary3Pts: r.p2.secondary3_pts,
+        secondary: p2RoundSec,
+        challenger: r.p2.challenger,
+        cpEarned: p2CpFromTurn + p2CpFromGained + p2CpFromArmy,
+        cpUsed: r.p2.cpUsed
+      }
+    };
+  });
+
+  const p1BattleReadyPts = rules.supportsBattleReady && matchState.p1BattleReady ? 10 : 0;
+  const p2BattleReadyPts = rules.supportsBattleReady && matchState.p2BattleReady ? 10 : 0;
+
+  const p1Score = Math.min(rules.primaryCap, p1Prim) + Math.min(rules.secondaryCap, p1Sec) + p1Chal + p1BattleReadyPts;
+  const p2Score = Math.min(rules.primaryCap, p2Prim) + Math.min(rules.secondaryCap, p2Sec) + p2Chal + p2BattleReadyPts;
+
+  return {
+    id: 'local-' + Date.now(),
+    date: new Date().toLocaleDateString('en-CA'), // YYYY-MM-DD local format
+    edition,
+    points: matchState.points,
+    player1: matchState.player1,
+    army1: matchState.army1,
+    detachment1: matchState.detachmentP1 || '',
+    p1Role: matchState.p1Role || 'Attacker',
+    p1BattleReady: !!matchState.p1BattleReady,
+    player2: matchState.player2,
+    army2: matchState.army2,
+    detachment2: matchState.detachmentP2 || '',
+    p2Role: matchState.p2Role || 'Defender',
+    p2BattleReady: !!matchState.p2BattleReady,
+    mission: matchState.primaryMission,
+    p1Score,
+    p2Score,
+    gameMode: matchState.gameMode,
+    rawRounds,
+    tournamentId: matchState.tournamentId,
+    bracketMatchId: matchState.bracketMatchId,
+    roundIndex: matchState.roundIndex,
+    bracketType: matchState.bracketType
+  };
+};
+
+// Save a local match to the device storage
+export const saveLocalHistoricalMatch = (match: HistoricalMatch): void => {
+  const localHistoryStr = localStorage.getItem('battleforge_local_history');
+  const localHistory: HistoricalMatch[] = localHistoryStr ? JSON.parse(localHistoryStr) : [];
+  
+  // Prevent duplicate id
+  const filtered = localHistory.filter(m => m.id !== match.id);
+  filtered.push(match);
+  localStorage.setItem('battleforge_local_history', JSON.stringify(filtered));
+};
+
+// Queue a match for online synchronization
+export const queueMatchForSync = (matchState: MatchState): void => {
+  const queueStr = localStorage.getItem('battleforge_sync_queue');
+  const queue: MatchState[] = queueStr ? JSON.parse(queueStr) : [];
+  queue.push(matchState);
+  localStorage.setItem('battleforge_sync_queue', JSON.stringify(queue));
+};
+
+// Submit Match Data (supports offline queueing + demo mode)
+export const submitMatchData = async (matchState: MatchState): Promise<boolean> => {
+  const localMatchRecord = makeHistoricalMatch(matchState);
+  
+  // 1. In Demo style, only save locally
+  if (isDemoMode()) {
+    saveLocalHistoricalMatch(localMatchRecord);
+    return true;
+  }
+
+  // 2. Custom Sheet Integration
+  const url = getGoogleScriptURL();
+  const flatData = transformMatchToFlatData(matchState);
+
   try {
-    await fetch(GOOGLE_SCRIPT_URL, {
+    await fetch(url, {
       method: 'POST',
       mode: 'no-cors', 
       headers: { 'Content-Type': 'text/plain' },
       body: JSON.stringify(flatData)
     });
+    
+    // Save locally as cached record too so it shows up in Match History logs
+    saveLocalHistoricalMatch({ ...localMatchRecord, id: 'sheet-' + Date.now() });
     return true;
   } catch (error) {
-    console.error("Transmission error:", error);
-    throw error;
+    console.warn("Transmission failed. Saving match locally and adding to sync queue...", error);
+    
+    // Flag this item as "pending sync" in local match history view
+    const pendingMatch: HistoricalMatch = {
+      ...localMatchRecord,
+      id: 'local-pending-' + Date.now(),
+    };
+    // Let's store this local state
+    (pendingMatch as any).pendingSync = true;
+    saveLocalHistoricalMatch(pendingMatch);
+    
+    // Queue it up for real sync later
+    queueMatchForSync(matchState);
+    throw new Error("offline");
   }
 };
 
+// --- History Fetching (supports offline history cache + local logs) ---
 export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
+  // If Demo Mode, read purely from local matches
+  if (isDemoMode()) {
+    const localHistoryStr = localStorage.getItem('battleforge_local_history');
+    return localHistoryStr ? JSON.parse(localHistoryStr) : [];
+  }
+
+  const url = getGoogleScriptURL();
   try {
-    // Add cache busting and action param to ensure GET request is fresh
-    const response = await fetch(`${GOOGLE_SCRIPT_URL}?action=getHistory&t=${Date.now()}`, {
+    const response = await fetch(`${url}?action=getHistory&t=${Date.now()}`, {
       method: 'GET',
     });
     
@@ -113,16 +295,20 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
     const data = await response.json();
     if (!Array.isArray(data)) return [];
 
-    // Unpack Metadata
-    return data.map((m: any) => {
+    // Parse incoming data
+    const parsedMatches: HistoricalMatch[] = data.map((m: any, index: number) => {
       let tournamentId = undefined;
       let bracketMatchId = undefined;
       let roundIndex = undefined;
       let bracketType = undefined;
-      let gameMode: any = m.gameMode || 'Tournament'; // Use separate field if exists, else default
+      let gameMode: any = m.gameMode || 'Tournament';
+      let edition: Edition = m.edition === '11th' ? '11th' : '10th';
+      let p1Role: PlayerRole | undefined = undefined;
+      let p2Role: PlayerRole | undefined = undefined;
+      let p1BattleReady = false;
+      let p2BattleReady = false;
       let cleanMission = m.mission;
 
-      // Check for [TID:...] or [GM:...] tag in mission string
       const metaMatch = m.mission && m.mission.match(/\[(.*?)\]/);
       if (metaMatch) {
         const tagContent = metaMatch[1];
@@ -133,13 +319,33 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
           if (part.startsWith('RID:')) roundIndex = parseInt(part.replace('RID:', ''));
           if (part.startsWith('BT:')) bracketType = part.replace('BT:', '') as any;
           if (part.startsWith('GM:')) gameMode = part.replace('GM:', '');
+          if (part.startsWith('ED:')) {
+            const edVal = part.replace('ED:', '');
+            if (edVal === '10th' || edVal === '11th') edition = edVal;
+          }
+          if (part.startsWith('P1R:')) {
+            const roleVal = part.replace('P1R:', '');
+            if (roleVal === 'Attacker' || roleVal === 'Defender') p1Role = roleVal;
+          }
+          if (part.startsWith('P2R:')) {
+            const roleVal = part.replace('P2R:', '');
+            if (roleVal === 'Attacker' || roleVal === 'Defender') p2Role = roleVal;
+          }
+          if (part === 'BR1:1') p1BattleReady = true;
+          if (part === 'BR2:1') p2BattleReady = true;
         });
         cleanMission = m.mission.replace(/\[.*?\]/, '').trim();
       }
 
       return {
         ...m,
-        mission: cleanMission, // Show clean name in UI
+        id: m.id || `sheet-match-${index}`,
+        edition,
+        p1Role,
+        p2Role,
+        p1BattleReady,
+        p2BattleReady,
+        mission: cleanMission, 
         tournamentId,
         bracketMatchId,
         roundIndex,
@@ -148,17 +354,48 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
       };
     });
 
+    // Save fetched to offline history cache
+    localStorage.setItem('battleforge_history_cache', JSON.stringify(parsedMatches));
+
+    // Merge with any local offline matches that are pending sync
+    const localHistoryStr = localStorage.getItem('battleforge_local_history');
+    const localHistory: HistoricalMatch[] = localHistoryStr ? JSON.parse(localHistoryStr) : [];
+    const pendingMatches = localHistory.filter(m => (m as any).pendingSync || String(m.id).startsWith('local-pending'));
+    
+    return [...parsedMatches, ...pendingMatches];
   } catch (error) {
-    console.error("Fetch history error:", error);
-    return null; 
+    console.warn("Unable to fetch online history. Reading from offline cache...", error);
+    
+    const cacheStr = localStorage.getItem('battleforge_history_cache');
+    const cached: HistoricalMatch[] = cacheStr ? JSON.parse(cacheStr) : [];
+    
+    const localHistoryStr = localStorage.getItem('battleforge_local_history');
+    const localHistory: HistoricalMatch[] = localHistoryStr ? JSON.parse(localHistoryStr) : [];
+    const pendingMatches = localHistory.filter(m => (m as any).pendingSync || String(m.id).startsWith('local-'));
+
+    // Filter out potential duplicates
+    const cachedIds = new Set(cached.map(c => String(c.id)));
+    const uniquePending = pendingMatches.filter(p => !cachedIds.has(String(p.id)));
+
+    return [...cached, ...uniquePending];
   }
 };
 
-// --- Tournament Persistence ---
+// --- Tournament Persistence (supports offline tournaments cache + local tournaments) ---
 
 export const getTournaments = async (): Promise<any[] | null> => {
+  if (isDemoMode()) {
+    const localTourneysStr = localStorage.getItem('battleforge_local_tournaments');
+    const localTourneys = localTourneysStr ? JSON.parse(localTourneysStr) : [];
+    return localTourneys.map((t: any) => ({
+      id: t.id,
+      data: t // Or wrapped
+    }));
+  }
+
+  const url = getGoogleScriptURL();
   try {
-    const response = await fetch(`${GOOGLE_SCRIPT_URL}?action=getTournaments&t=${Date.now()}`, {
+    const response = await fetch(`${url}?action=getTournaments&t=${Date.now()}`, {
       method: 'GET',
     });
     
@@ -167,26 +404,57 @@ export const getTournaments = async (): Promise<any[] | null> => {
     }
     
     const data = await response.json();
-    return Array.isArray(data) ? data : [];
+    const fetchedTourneys = Array.isArray(data) ? data : [];
+    
+    // Cache tournaments locally
+    localStorage.setItem('battleforge_tournaments_cache', JSON.stringify(fetchedTourneys));
+    return fetchedTourneys;
   } catch (error) {
-    console.error("Fetch tournaments error:", error);
-    return null;
+    console.warn("Unable to fetch online tournaments. Reading from offline cache...", error);
+    
+    const cacheStr = localStorage.getItem('battleforge_tournaments_cache');
+    if (cacheStr) {
+      return JSON.parse(cacheStr);
+    }
+    
+    // Fallback to local tournaments
+    const localTourneysStr = localStorage.getItem('battleforge_local_tournaments');
+    const localTourneys = localTourneysStr ? JSON.parse(localTourneysStr) : [];
+    return localTourneys.map((t: any) => ({
+      id: t.id,
+      data: t
+    }));
   }
 };
 
-export const saveTournament = async (tournament: any) => {
+// Save a tournament locally
+export const saveLocalTournament = (tournament: Tournament): void => {
+  const localTourneysStr = localStorage.getItem('battleforge_local_tournaments');
+  const localTourneys: Tournament[] = localTourneysStr ? JSON.parse(localTourneysStr) : [];
+  
+  const filtered = localTourneys.filter(t => t.id !== tournament.id);
+  filtered.push(tournament);
+  localStorage.setItem('battleforge_local_tournaments', JSON.stringify(filtered));
+};
+
+// Save tournament (online + local fallback)
+export const saveTournament = async (tournament: Tournament): Promise<boolean> => {
+  // Always update local storage representing our copy
+  saveLocalTournament(tournament);
+
+  if (isDemoMode()) {
+    return true;
+  }
+
+  const url = getGoogleScriptURL();
   try {
-    // We use a POST with a special 'action' field in the body
-    // Note: GAS doPost doesn't support query params easily with no-cors, 
-    // so we include the action in the JSON payload.
-    console.log("Saving tournament to sheets:", tournament.id);
     const payload = {
       action: 'saveTournament',
       tournamentId: tournament.id,
       data: JSON.stringify(tournament)
     };
 
-    await fetch(GOOGLE_SCRIPT_URL, {
+    await fetch(url, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain' },
@@ -194,19 +462,44 @@ export const saveTournament = async (tournament: any) => {
     });
     return true;
   } catch (error) {
-    console.error("Save tournament error:", error);
-    throw error;
+    console.warn("Save tournament failed online. Saved locally; queuing for sync.", error);
+    
+    // Queue the save action
+    const saveQueueStr = localStorage.getItem('battleforge_tournament_save_queue');
+    const saveQueue: Tournament[] = saveQueueStr ? JSON.parse(saveQueueStr) : [];
+    // Remove if already in queue to prevent redundency
+    const filtered = saveQueue.filter(t => t.id !== tournament.id);
+    filtered.push(tournament);
+    localStorage.setItem('battleforge_tournament_save_queue', JSON.stringify(filtered));
+    
+    return false;
   }
 };
 
-export const deleteTournamentFromSheet = async (tournamentId: string) => {
+// Delete local tournament
+export const deleteLocalTournament = (tournamentId: string): void => {
+  const localTourneysStr = localStorage.getItem('battleforge_local_tournaments');
+  const localTourneys: Tournament[] = localTourneysStr ? JSON.parse(localTourneysStr) : [];
+  const filtered = localTourneys.filter(t => t.id !== tournamentId);
+  localStorage.setItem('battleforge_local_tournaments', JSON.stringify(filtered));
+};
+
+// Delete tournament from sheet (online + local sync queue)
+export const deleteTournamentFromSheet = async (tournamentId: string): Promise<boolean> => {
+  deleteLocalTournament(tournamentId);
+
+  if (isDemoMode()) {
+    return true;
+  }
+
+  const url = getGoogleScriptURL();
   try {
     const payload = {
       action: 'deleteTournament',
       tournamentId: tournamentId
     };
 
-    await fetch(GOOGLE_SCRIPT_URL, {
+    await fetch(url, {
       method: 'POST',
       mode: 'no-cors',
       headers: { 'Content-Type': 'text/plain' },
@@ -214,7 +507,114 @@ export const deleteTournamentFromSheet = async (tournamentId: string) => {
     });
     return true;
   } catch (error) {
-    console.error("Delete tournament error:", error);
-    throw error;
+    console.warn("Delete tournament failed online. Deleted locally; queuing for sync.", error);
+    
+    // Queue delete operation
+    const deleteQueueStr = localStorage.getItem('battleforge_tournament_delete_queue');
+    const deleteQueue: string[] = deleteQueueStr ? JSON.parse(deleteQueueStr) : [];
+    if (!deleteQueue.includes(tournamentId)) {
+      deleteQueue.push(tournamentId);
+      localStorage.setItem('battleforge_tournament_delete_queue', JSON.stringify(deleteQueue));
+    }
+    return false;
+  }
+};
+
+// --- Sync Master Function ---
+export interface SyncResult {
+  matchesSynced: number;
+  tournamentsSynced: number;
+  tournamentsDeleted: number;
+  success: boolean;
+  error?: string;
+}
+
+export const syncAllData = async (): Promise<SyncResult> => {
+  if (isDemoMode()) {
+    return { matchesSynced: 0, tournamentsSynced: 0, tournamentsDeleted: 0, success: true };
+  }
+
+  const url = getGoogleScriptURL();
+  if (!url) {
+    return { matchesSynced: 0, tournamentsSynced: 0, tournamentsDeleted: 0, success: false, error: "No URL" };
+  }
+
+  let matchesSynced = 0;
+  let tournamentsSynced = 0;
+  let tournamentsDeleted = 0;
+
+  try {
+    // 1. Sync Deleted Tournaments
+    const deleteStr = localStorage.getItem('battleforge_tournament_delete_queue');
+    const deleteQueue: string[] = deleteStr ? JSON.parse(deleteStr) : [];
+    if (deleteQueue.length > 0) {
+      for (const id of deleteQueue) {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ action: 'deleteTournament', tournamentId: id })
+        });
+        tournamentsDeleted++;
+      }
+      localStorage.setItem('battleforge_tournament_delete_queue', JSON.stringify([]));
+    }
+
+    // 2. Sync Saved Tournaments
+    const saveStr = localStorage.getItem('battleforge_tournament_save_queue');
+    const saveQueue: Tournament[] = saveStr ? JSON.parse(saveStr) : [];
+    if (saveQueue.length > 0) {
+      for (const t of saveQueue) {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify({ action: 'saveTournament', tournamentId: t.id, data: JSON.stringify(t) })
+        });
+        tournamentsSynced++;
+      }
+      localStorage.setItem('battleforge_tournament_save_queue', JSON.stringify([]));
+    }
+
+    // 3. Sync Queued Matches
+    const matchQueueStr = localStorage.getItem('battleforge_sync_queue');
+    const matchQueue: MatchState[] = matchQueueStr ? JSON.parse(matchQueueStr) : [];
+    if (matchQueue.length > 0) {
+      for (const state of matchQueue) {
+        const flatData = transformMatchToFlatData(state);
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain' },
+          body: JSON.stringify(flatData)
+        });
+        matchesSynced++;
+      }
+      localStorage.setItem('battleforge_sync_queue', JSON.stringify([]));
+      
+      // Clean up local "pending sync" matches so that we can fetch latest from sheet
+      const localHistoryStr = localStorage.getItem('battleforge_local_history');
+      if (localHistoryStr) {
+        const localHistory: HistoricalMatch[] = JSON.parse(localHistoryStr);
+        const cleanedHistory = localHistory.filter(m => !(m as any).pendingSync && !String(m.id).startsWith('local-pending'));
+        localStorage.setItem('battleforge_local_history', JSON.stringify(cleanedHistory));
+      }
+    }
+
+    return {
+      matchesSynced,
+      tournamentsSynced,
+      tournamentsDeleted,
+      success: true
+    };
+  } catch (error: any) {
+    console.error("Sync all data failed:", error);
+    return {
+      matchesSynced,
+      tournamentsSynced,
+      tournamentsDeleted,
+      success: false,
+      error: error?.message || "Sync failed due to networking issue"
+    };
   }
 };

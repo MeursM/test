@@ -1,16 +1,18 @@
 import React from 'react';
 
 interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'danger';
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
 }
 
 export const Button: React.FC<ButtonProps> = ({ variant = 'primary', className, children, ...props }) => {
-  const baseStyles = "font-orbitron uppercase tracking-wider font-bold py-3 px-6 rounded transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]";
-  
+  const baseStyles =
+    'inline-flex items-center justify-center font-sans font-semibold text-sm rounded-lg px-4 py-2.5 min-h-[40px] transition-colors duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-war-red/60 disabled:opacity-50 disabled:pointer-events-none';
+
   const variants = {
-    primary: "bg-war-red text-white hover:bg-red-600 shadow-[0_0_10px_rgba(255,45,45,0.3)]",
-    secondary: "bg-zinc-800 text-gray-300 border border-zinc-600 hover:bg-zinc-700 hover:text-white",
-    danger: "bg-red-900/50 text-red-200 border border-red-800 hover:bg-red-900",
+    primary: 'bg-war-red text-white hover:bg-red-600',
+    secondary: 'bg-war-surface text-slate-200 border border-white/10 hover:bg-white/10 hover:text-white',
+    danger: 'bg-red-950/60 text-red-200 border border-red-500/30 hover:bg-red-900/60',
+    ghost: 'bg-transparent text-slate-400 hover:text-white hover:bg-white/5'
   };
 
   return (

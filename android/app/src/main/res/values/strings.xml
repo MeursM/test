@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Battleforge</string>
+    <string name="title_activity_main">Battleforge</string>
+    <string name="package_name">com.battleforge.matchlogger</string>
+    <string name="custom_url_scheme">com.battleforge.matchlogger</string>
+</resources>

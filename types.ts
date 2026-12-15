@@ -1,4 +1,5 @@
-
+export type Edition = '10th' | '11th';
+export type PlayerRole = 'Attacker' | 'Defender';
 
 export interface Stratagem {
   name: string;
@@ -40,6 +41,7 @@ export interface RoundData {
 export type GameMode = 'Tournament' | 'Colosseum';
 
 export interface MatchSetup {
+  edition: Edition;
   points: number;
   primaryMission: string;
   player1: string;
@@ -48,6 +50,10 @@ export interface MatchSetup {
   army2: string;
   detachmentP1: string;
   detachmentP2: string;
+  p1Role?: PlayerRole;
+  p2Role?: PlayerRole;
+  p1BattleReady?: boolean;
+  p2BattleReady?: boolean;
   gameMode: GameMode;
   // Tournament Metadata
   tournamentId?: string;
@@ -98,13 +104,18 @@ export interface HistoricalRoundData {
 export interface HistoricalMatch {
   id: string | number;
   date: string;
+  edition?: Edition;
   points: number;
   player1: string;
   army1: string;
   detachment1?: string;
+  p1Role?: PlayerRole;
+  p1BattleReady?: boolean;
   player2: string;
   army2: string;
   detachment2?: string;
+  p2Role?: PlayerRole;
+  p2BattleReady?: boolean;
   mission: string;
   p1Score: number;
   p2Score: number;
@@ -130,6 +141,20 @@ export interface ScoringRule {
   buttons?: number[]; // For simple additive, e.g. [2, 4]
   groups?: ScoringGroup[]; // For complex grouped additive
   max?: number;
+}
+
+export interface EditionRules {
+  edition: Edition;
+  label: string;
+  primaryCap: number;
+  secondaryCap: number;
+  roundSecondaryCap: number | null;
+  supportsBattleReady: boolean;
+  secondaries: string[];
+  secondaryScoring: Record<string, ScoringRule>;
+  coreStratagems: Stratagem[];
+  r1Restricted: string[];
+  fixedEligible: string[];
 }
 
 // Tournament Types

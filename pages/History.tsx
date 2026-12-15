@@ -1,30 +1,41 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getMatchHistory } from '../services/sheetsService';
-import { HistoricalMatch } from '../types';
+import { getMatchHistory, isDemoMode } from '../services/sheetsService';
+import { HistoricalMatch, Edition } from '../types';
+import { getEditionRules, capRoundSecondary } from '../constants';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
+import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { Settings } from 'lucide-react';
 
 const getScore = (m: HistoricalMatch, p: 'p1' | 'p2') => {
+  const edition: Edition = m.edition || '10th';
+  const rules = getEditionRules(edition);
+  const brBonus = rules.supportsBattleReady && (p === 'p1' ? m.p1BattleReady : m.p2BattleReady) ? 10 : 0;
+
   if (m.rawRounds && m.rawRounds.length > 0) {
       const prim = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].primary)||0), 0);
-      const sec = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].secondary)||0), 0);
+      const sec = m.rawRounds.reduce((acc, r) => acc + capRoundSecondary(Number(r[p].secondary)||0, edition), 0);
       const chal = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].challenger)||0), 0);
-      return Math.min(50, prim) + Math.min(40, sec) + chal;
+      return Math.min(rules.primaryCap, prim) + Math.min(rules.secondaryCap, sec) + chal + brBonus;
   }
   return p === 'p1' ? Number(m.p1Score) || 0 : Number(m.p2Score) || 0;
 }
 
 export const History: React.FC = () => {
   const navigate = useNavigate();
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [reRenderTrigger, setReRenderTrigger] = useState(0);
   const [matches, setMatches] = useState<HistoricalMatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'leaderboard' | 'tournaments' | 'matchups' | 'analysis' | 'game' | 'logs'>('leaderboard');
   
-  // Winrate Filter State
+  // Filter State
+  const [editionFilter, setEditionFilter] = useState<'all' | Edition>('all');
   const [winrateFilter, setWinrateFilter] = useState<'all' | '2000' | 'sub2000'>('all');
   const [gameModeFilter, setGameModeFilter] = useState<'all' | 'Tournament' | 'Colosseum'>('all');
   const [bracketViews, setBracketViews] = useState<Record<string, boolean>>({});
@@ -63,14 +74,18 @@ export const History: React.FC = () => {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [reRenderTrigger]);
+
+  const editionMatches = useMemo(() => {
+    return matches.filter(m => editionFilter === 'all' || (m.edition || '10th') === editionFilter);
+  }, [matches, editionFilter]);
 
   // --- Winrate Logic (Leaderboard) ---
   const winrates = useMemo(() => {
     const results: Record<string, { wins: number, losses: number, draws: number }> = {};
     
     // Filter matches based on criteria
-    const filteredMatches = matches.filter(m => {
+    const filteredMatches = editionMatches.filter(m => {
       const pointsMatch = winrateFilter === 'all' || 
                          (winrateFilter === '2000' && m.points === 2000) || 
                          (winrateFilter === 'sub2000' && m.points < 2000);
@@ -87,23 +102,8 @@ export const History: React.FC = () => {
        if (!results[key1]) results[key1] = { wins: 0, losses: 0, draws: 0 };
        if (!results[key2]) results[key2] = { wins: 0, losses: 0, draws: 0 };
        
-       let p1 = 0;
-       let p2 = 0;
-
-       if (m.rawRounds && m.rawRounds.length > 0) {
-         const p1Prim = m.rawRounds.reduce((acc, r) => acc + (Number(r.p1.primary)||0), 0);
-         const p1Sec = m.rawRounds.reduce((acc, r) => acc + (Number(r.p1.secondary)||0), 0);
-         const p1Chal = m.rawRounds.reduce((acc, r) => acc + (Number(r.p1.challenger)||0), 0);
-         p1 = Math.min(50, p1Prim) + Math.min(40, p1Sec) + p1Chal;
-
-         const p2Prim = m.rawRounds.reduce((acc, r) => acc + (Number(r.p2.primary)||0), 0);
-         const p2Sec = m.rawRounds.reduce((acc, r) => acc + (Number(r.p2.secondary)||0), 0);
-         const p2Chal = m.rawRounds.reduce((acc, r) => acc + (Number(r.p2.challenger)||0), 0);
-         p2 = Math.min(50, p2Prim) + Math.min(40, p2Sec) + p2Chal;
-       } else {
-         p1 = Number(m.p1Score) || 0;
-         p2 = Number(m.p2Score) || 0;
-       }
+       const p1 = getScore(m, 'p1');
+       const p2 = getScore(m, 'p2');
 
        if (p1 > p2) {
          results[key1].wins++;
@@ -123,26 +123,26 @@ export const History: React.FC = () => {
       const rate = total > 0 ? (stats.wins / total) * 100 : 0;
       return { player, army, total, ...stats, rate };
     }).sort((a, b) => b.rate - a.rate);
-  }, [matches, winrateFilter, gameModeFilter]); 
+  }, [editionMatches, winrateFilter, gameModeFilter]); 
 
   // --- Tournament Grouping Logic ---
   const tournamentGroups = useMemo(() => {
     const groups: Record<string, HistoricalMatch[]> = {};
-    matches.forEach(m => {
+    editionMatches.forEach(m => {
       if (m.tournamentId) {
         if (!groups[m.tournamentId]) groups[m.tournamentId] = [];
         groups[m.tournamentId].push(m);
       }
     });
     return Object.entries(groups).map(([id, ms]) => ({ id, matches: ms }));
-  }, [matches]);
+  }, [editionMatches]);
 
   // --- Matchup Logic ---
   const playerMatchups = useMemo(() => {
     const results: Record<string, Record<string, { wins: number, losses: number, draws: number, total: number }>> = {};
     
     // Filter matches based on criteria
-    const filteredMatches = matches.filter(m => {
+    const filteredMatches = editionMatches.filter(m => {
       const pointsMatch = winrateFilter === 'all' || 
                          (winrateFilter === '2000' && m.points === 2000) || 
                          (winrateFilter === 'sub2000' && m.points < 2000);
@@ -180,16 +180,16 @@ export const History: React.FC = () => {
       }
     });
     return results;
-  }, [matches, winrateFilter, gameModeFilter]);
+  }, [editionMatches, winrateFilter, gameModeFilter]);
 
   const allPlayersList = useMemo(() => {
     const players = new Set<string>();
-    matches.forEach(m => {
+    editionMatches.forEach(m => {
       if (m.player1) players.add(m.player1);
       if (m.player2) players.add(m.player2);
     });
     return Array.from(players).sort();
-  }, [matches]);
+  }, [editionMatches]);
 
   // --- Player Average Graph Logic ---
   const playerAverageData = useMemo(() => {
@@ -198,7 +198,7 @@ export const History: React.FC = () => {
     const totals = Array(5).fill(0).map(() => ({ primary: 0, secondary: 0, challenger: 0 }));
     let gameCount = 0;
 
-    matches.forEach(m => {
+    editionMatches.forEach(m => {
       if ((m.player1 === selectedPlayer || m.player2 === selectedPlayer) && m.rawRounds) {
         gameCount++;
         m.rawRounds.forEach((r, idx) => {
@@ -206,7 +206,7 @@ export const History: React.FC = () => {
           const isP1 = m.player1 === selectedPlayer;
           const pData = isP1 ? r.p1 : r.p2;
           totals[idx].primary += Number(pData.primary) || 0;
-          totals[idx].secondary += Number(pData.secondary) || 0;
+          totals[idx].secondary += capRoundSecondary(Number(pData.secondary) || 0, m.edition || '10th');
           totals[idx].challenger += Number(pData.challenger) || 0;
         });
       }
@@ -214,6 +214,7 @@ export const History: React.FC = () => {
 
     if (gameCount === 0) return [];
 
+    const activeCapRules = getEditionRules(editionFilter === '11th' ? '11th' : '10th');
     let cumPrimary = 0, cumSecondary = 0, cumChallenger = 0;
     
     return totals.map((t, idx) => {
@@ -227,43 +228,47 @@ export const History: React.FC = () => {
 
       return {
         round: `R${idx + 1}`,
-        Primary: parseFloat(Math.min(50, cumPrimary).toFixed(1)),
-        Secondary: parseFloat(Math.min(40, cumSecondary).toFixed(1)),
+        Primary: parseFloat(Math.min(activeCapRules.primaryCap, cumPrimary).toFixed(1)),
+        Secondary: parseFloat(Math.min(activeCapRules.secondaryCap, cumSecondary).toFixed(1)),
         Challenger: parseFloat(cumChallenger.toFixed(1)),
-        Total: parseFloat((Math.min(50, cumPrimary) + Math.min(40, cumSecondary) + cumChallenger).toFixed(1))
+        Total: parseFloat((Math.min(activeCapRules.primaryCap, cumPrimary) + Math.min(activeCapRules.secondaryCap, cumSecondary) + cumChallenger).toFixed(1))
       };
     });
-  }, [matches, selectedPlayer]);
+  }, [editionMatches, editionFilter, selectedPlayer]);
 
   // --- Single Game Graph Logic ---
   const singleGameData = useMemo(() => {
     if (!selectedGameId) return null;
-    const m = matches.find(match => String(match.id) === selectedGameId);
+    const m = editionMatches.find(match => String(match.id) === selectedGameId);
     if (!m || !m.rawRounds) return null;
+
+    const rules = getEditionRules(m.edition);
+    const p1Br = rules.supportsBattleReady && m.p1BattleReady ? 10 : 0;
+    const p2Br = rules.supportsBattleReady && m.p2BattleReady ? 10 : 0;
 
     let p1PrimSum = 0, p1SecSum = 0, p1ChalSum = 0;
     let p2PrimSum = 0, p2SecSum = 0, p2ChalSum = 0;
     
     const data = m.rawRounds.map(r => {
        p1PrimSum += (Number(r.p1.primary)||0);
-       p1SecSum += (Number(r.p1.secondary)||0);
+       p1SecSum += capRoundSecondary(Number(r.p1.secondary)||0, m.edition);
        p1ChalSum += (Number(r.p1.challenger)||0);
 
        p2PrimSum += (Number(r.p2.primary)||0);
-       p2SecSum += (Number(r.p2.secondary)||0);
+       p2SecSum += capRoundSecondary(Number(r.p2.secondary)||0, m.edition);
        p2ChalSum += (Number(r.p2.challenger)||0);
        
        return {
          round: `R${r.round}`,
-         [m.player1]: Math.min(50, p1PrimSum) + Math.min(40, p1SecSum) + p1ChalSum,
-         [m.player2]: Math.min(50, p2PrimSum) + Math.min(40, p2SecSum) + p2ChalSum
+         [m.player1]: Math.min(rules.primaryCap, p1PrimSum) + Math.min(rules.secondaryCap, p1SecSum) + p1ChalSum + p1Br,
+         [m.player2]: Math.min(rules.primaryCap, p2PrimSum) + Math.min(rules.secondaryCap, p2SecSum) + p2ChalSum + p2Br
        };
     });
     return { data, p1: m.player1, p2: m.player2 };
-  }, [matches, selectedGameId]);
+  }, [editionMatches, selectedGameId]);
 
-  const allPlayers = Array.from(new Set(matches.flatMap(m => [m.player1, m.player2]))).sort();
-  const allGameOptions = matches.map(m => ({ label: `${m.date.split('T')[0]}: ${m.player1} vs ${m.player2}`, value: String(m.id) }));
+  const allPlayers = Array.from(new Set(editionMatches.flatMap(m => [m.player1, m.player2]))).sort();
+  const allGameOptions = editionMatches.map(m => ({ label: `${m.date.split('T')[0]} [${m.edition || '10th'}]: ${m.player1} vs ${m.player2}`, value: String(m.id) }));
 
   // --- SCORECARD COMPONENT ---
   const ScorecardModal: React.FC<{ match: HistoricalMatch; onClose: () => void }> = ({ match, onClose }) => {
@@ -312,14 +317,14 @@ export const History: React.FC = () => {
     const ScoreRow: React.FC<{ label: string, data: any[], type: 'p1'|'p2' }> = ({ label, data }) => {
       const total = data.reduce((a,b) => a+b, 0);
       return (
-        <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-sm border-b border-zinc-800 hover:bg-white/5">
-           <div className="p-2 text-zinc-400 truncate border-r border-zinc-800">{label}</div>
+        <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-xs sm:text-sm border-b border-white/5 hover:bg-white/[0.03]">
+           <div className="p-2.5 text-slate-300 truncate border-r border-white/5">{label}</div>
            {[0,1,2,3,4].map(idx => (
-             <div key={idx} className="p-2 text-center text-zinc-300 border-r border-zinc-800">
-               {data[idx] > 0 ? data[idx] : <span className="text-zinc-700">-</span>}
+             <div key={idx} className="p-2.5 text-center font-mono tabular-nums text-slate-300 border-r border-white/5">
+               {data[idx] > 0 ? data[idx] : <span className="text-slate-600">-</span>}
              </div>
            ))}
-           <div className="p-2 text-center font-bold text-white bg-white/5">{total}</div>
+           <div className="p-2.5 text-center font-mono tabular-nums font-semibold text-white bg-white/[0.03]">{total}</div>
         </div>
       );
     };
@@ -352,23 +357,23 @@ export const History: React.FC = () => {
 
        const total = scores.reduce((a, b) => a + b.pts, 0);
        return (
-         <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-sm border-b border-zinc-800 hover:bg-white/5">
-            <div className="p-2 text-zinc-400 truncate border-r border-zinc-800">{mission}</div>
+         <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-xs sm:text-sm border-b border-white/5 hover:bg-white/[0.03]">
+            <div className="p-2.5 text-slate-400 truncate border-r border-white/5">{mission}</div>
             {[0,1,2,3,4].map(idx => (
-              <div key={idx} className="p-2 text-center text-zinc-300 border-r border-zinc-800 relative">
+              <div key={idx} className="p-2.5 text-center font-mono tabular-nums text-slate-300 border-r border-white/5 relative">
                 {scores[idx].pts > 0 ? (
-                  <span className={scores[idx].discarded ? 'line-through text-zinc-500 opacity-50' : ''}>{scores[idx].pts}</span>
+                  <span className={scores[idx].discarded ? 'line-through text-slate-500 opacity-60' : ''}>{scores[idx].pts}</span>
                 ) : (
-                  <span className="text-zinc-700">-</span>
+                  <span className="text-slate-600">-</span>
                 )}
                 {scores[idx].discarded && (
-                  <div className="absolute top-0 right-0 p-0.5" title="Discarded">
-                    <span className="text-[8px] bg-red-900/50 text-red-300 px-0.5 rounded border border-red-800/50">X</span>
+                  <div className="absolute top-0.5 right-0.5" title="Discarded">
+                    <span className="text-[9px] bg-red-500/15 text-red-400 px-1 rounded">X</span>
                   </div>
                 )}
               </div>
             ))}
-            <div className="p-2 text-center font-bold text-white bg-white/5">{total}</div>
+            <div className="p-2.5 text-center font-mono tabular-nums font-semibold text-white bg-white/[0.03]">{total}</div>
          </div>
        );
     };
@@ -379,24 +384,30 @@ export const History: React.FC = () => {
        const challScores = rounds.map(r => Number(r[type].challenger)||0);
        const score = type === 'p1' ? s1Total : s2Total;
        const isWinner = winner === player;
+       const role = type === 'p1' ? (match.p1Role || 'Attacker') : (match.p2Role || 'Defender');
+       const rules = getEditionRules(match.edition);
+       const isBr = rules.supportsBattleReady && (type === 'p1' ? match.p1BattleReady : match.p2BattleReady);
 
        return (
-         <div className="mb-8">
-            <div className="flex justify-between items-end mb-2 border-b-2 border-zinc-700 pb-2">
+         <div className="mb-6 last:mb-0">
+            <div className="flex justify-between items-end mb-3 border-b border-white/10 pb-2.5">
                <div>
-                 <div className="text-xl font-bold font-orbitron text-white">{player}</div>
-                 <div className="text-xs text-zinc-400">{army}</div>
-                 {detach && <div className="text-[10px] text-zinc-500">{detach}</div>}
+                 <div className="text-xl font-display font-bold text-white tracking-wide">{player}</div>
+                 <div className="text-xs text-slate-400">
+                   {role} · {army}
+                   {detach && ` · ${detach}`}
+                   {isBr && ' · Battle Ready +10'}
+                 </div>
                </div>
-               <div className={`text-3xl font-orbitron font-bold ${isWinner ? 'text-green-500' : 'text-zinc-500'}`}>
+               <div className={`text-3xl font-display font-bold tabular-nums ${isWinner ? 'text-emerald-400' : 'text-slate-400'}`}>
                  {score}
                </div>
             </div>
-            <div className="bg-zinc-900/50 rounded border border-zinc-800 overflow-hidden">
-               <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] bg-black/40 text-xs text-zinc-500 font-bold uppercase">
-                  <div className="p-2">Mission</div>
-                  {[1,2,3,4,5].map(r => <div key={r} className="p-2 text-center">R{r}</div>)}
-                  <div className="p-2 text-center">Total</div>
+            <div className="bg-war-surface rounded-xl border border-white/10 overflow-hidden">
+               <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] bg-war-dark/60 text-xs text-slate-400 font-medium border-b border-white/10">
+                  <div className="p-2.5">Mission</div>
+                  {[1,2,3,4,5].map(r => <div key={r} className="p-2.5 text-center font-mono">R{r}</div>)}
+                  <div className="p-2.5 text-center">Total</div>
                </div>
                <ScoreRow label={match.mission} data={primaryScores} type={type} />
                {(type === 'p1' ? p1Secondaries : p2Secondaries).map(m => (
@@ -405,12 +416,12 @@ export const History: React.FC = () => {
                {challScores.some(s => s > 0) && (
                  <ScoreRow label="Challenger" data={challScores} type={type} />
                )}
-               <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-sm border-t border-zinc-700 bg-white/5 mt-1">
-                  <div className="p-2 text-zinc-400 font-bold border-r border-zinc-800">CP Remaining</div>
+               <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-xs sm:text-sm border-t border-white/10 bg-white/[0.02]">
+                  <div className="p-2.5 text-slate-400 font-medium border-r border-white/5">CP Remaining</div>
                   {cpData.map((cp, idx) => (
-                    <div key={idx} className="p-2 text-center text-zinc-300 border-r border-zinc-800">{cp}</div>
+                    <div key={idx} className="p-2.5 text-center font-mono text-slate-300 border-r border-white/5 tabular-nums">{cp}</div>
                   ))}
-                  <div className="p-2 bg-black/20"></div>
+                  <div className="p-2.5"></div>
                </div>
             </div>
          </div>
@@ -418,22 +429,28 @@ export const History: React.FC = () => {
     };
 
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-sm animate-fade-in">
-         <div className="bg-war-panel w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border border-zinc-700 shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-zinc-700 flex justify-between items-center bg-black/40 sticky top-0 z-10 backdrop-blur">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
+         <div className="bg-war-panel w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border border-white/10 shadow-2xl flex flex-col">
+            <div className="p-4 border-b border-white/10 flex justify-between items-center bg-war-panel/95 sticky top-0 z-10 backdrop-blur">
                <div>
-                  <div className="text-xs text-zinc-500 font-mono">{new Date(match.date).toLocaleDateString()}</div>
-                  <div className="text-lg font-orbitron text-war-red font-bold">MATCH SCORECARD</div>
+                  <div className="text-xs text-slate-400 font-mono tabular-nums">
+                    {new Date(match.date).toLocaleDateString()} · {match.edition || '10th'} Edition · {match.points} pts
+                  </div>
+                  <div className="text-lg font-display tracking-wide text-white font-bold uppercase">Match Scorecard</div>
                </div>
-               <button onClick={onClose} className="text-zinc-400 hover:text-white hover:bg-zinc-800 p-2 rounded transition-colors">
-                 ✕ Close
+               <button
+                 type="button"
+                 onClick={onClose}
+                 className="min-h-[40px] px-3 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 border border-white/10 transition-colors whitespace-nowrap"
+               >
+                 Close
                </button>
             </div>
-            <div className="p-6">
-               <div className="flex justify-center items-center gap-6 mb-8 font-orbitron font-bold">
-                  <div className={`text-2xl ${s1Total > s2Total ? 'text-green-500' : s1Total < s2Total ? 'text-red-500' : 'text-zinc-400'}`}>{s1Total}</div>
-                  <div className="text-zinc-600 text-sm">VS</div>
-                  <div className={`text-2xl ${s2Total > s1Total ? 'text-green-500' : s2Total < s1Total ? 'text-red-500' : 'text-zinc-400'}`}>{s2Total}</div>
+            <div className="p-4 sm:p-6">
+               <div className="flex justify-center items-center gap-6 mb-6 py-3 rounded-xl bg-war-surface border border-white/10 font-display font-bold">
+                  <div className={`text-3xl tabular-nums ${s1Total > s2Total ? 'text-emerald-400' : s1Total < s2Total ? 'text-red-400' : 'text-slate-300'}`}>{s1Total}</div>
+                  <div className="text-slate-500 text-xs font-sans uppercase tracking-wider">vs</div>
+                  <div className={`text-3xl tabular-nums ${s2Total > s1Total ? 'text-emerald-400' : s2Total < s1Total ? 'text-red-400' : 'text-slate-300'}`}>{s2Total}</div>
                </div>
                {renderPlayerSection(match.player1, match.army1, match.detachment1, 'p1', p1Cp)}
                {renderPlayerSection(match.player2, match.army2, match.detachment2, 'p2', p2Cp)}
@@ -449,7 +466,7 @@ export const History: React.FC = () => {
 
   const renderTournamentBracket = (matches: HistoricalMatch[]) => {
     const hasMetadata = matches.some(m => m.roundIndex !== undefined);
-    if (!hasMetadata) return <div className="text-zinc-500 text-xs italic">Metadata missing for this tournament. Bracket view unavailable.</div>;
+    if (!hasMetadata) return <div className="text-slate-400 text-xs">Metadata missing for this tournament. Bracket view unavailable.</div>;
 
     const renderSection = (title: string, sectionMatches: HistoricalMatch[]) => {
       if (sectionMatches.length === 0) return null;
@@ -457,13 +474,13 @@ export const History: React.FC = () => {
       
       return (
         <div className="mb-6 overflow-x-auto">
-          <h3 className="text-war-red font-orbitron text-[10px] font-bold uppercase mb-3 border-l-2 border-war-red pl-2">{title}</h3>
+          <h3 className="text-white font-display text-sm font-bold uppercase tracking-wide mb-3 pb-1.5 border-b border-white/10">{title}</h3>
           <div className="flex gap-4 min-w-max pb-4">
             {rounds.map((roundIdx, displayIdx) => {
               const roundMatches = sectionMatches.filter(m => m.roundIndex === roundIdx);
               return (
-                <div key={roundIdx} className="flex flex-col gap-4 w-48">
-                  <div className="text-[9px] text-zinc-500 font-orbitron uppercase text-center bg-black/40 py-1 rounded">Round {displayIdx + 1}</div>
+                <div key={roundIdx} className="flex flex-col gap-3 w-52">
+                  <div className="text-xs text-slate-400 font-medium text-center bg-war-surface py-1.5 rounded-lg border border-white/5">Round {displayIdx + 1}</div>
                   {roundMatches.map(m => {
                     const s1 = getScore(m, 'p1');
                     const s2 = getScore(m, 'p2');
@@ -471,16 +488,16 @@ export const History: React.FC = () => {
                       <div 
                         key={m.id} 
                         onClick={() => setSelectedMatch(m)}
-                        className="bg-zinc-900 border border-zinc-800 p-2 rounded hover:border-war-red transition-all cursor-pointer shadow-lg"
+                        className="bg-war-surface border border-white/10 p-3 rounded-xl hover:border-white/25 transition-colors cursor-pointer"
                       >
-                        <div className={`text-[11px] flex justify-between ${s1 > s2 ? 'text-green-400 font-bold' : 'text-zinc-400'}`}>
-                          <span className="truncate max-w-[100px]">{m.player1}</span>
-                          <span>{s1}</span>
+                        <div className={`text-xs flex justify-between items-center gap-2 ${s1 > s2 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}`}>
+                          <span className="truncate">{m.player1}</span>
+                          <span className="font-mono tabular-nums">{s1}</span>
                         </div>
-                        <div className="h-px bg-zinc-800 my-1"></div>
-                        <div className={`text-[11px] flex justify-between ${s2 > s1 ? 'text-green-400 font-bold' : 'text-zinc-400'}`}>
-                          <span className="truncate max-w-[100px]">{m.player2}</span>
-                          <span>{s2}</span>
+                        <div className="h-px bg-white/10 my-2"></div>
+                        <div className={`text-xs flex justify-between items-center gap-2 ${s2 > s1 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}`}>
+                          <span className="truncate">{m.player2}</span>
+                          <span className="font-mono tabular-nums">{s2}</span>
                         </div>
                       </div>
                     );
@@ -494,7 +511,7 @@ export const History: React.FC = () => {
     };
 
     return (
-      <div className="animate-fade-in">
+      <div>
         {renderSection("Winners Bracket", matches.filter(m => m.bracketType === 'winner' || !m.bracketType))}
         {renderSection("Losers Bracket", matches.filter(m => m.bracketType === 'loser'))}
         {renderSection("Finals", matches.filter(m => m.bracketType === 'final'))}
@@ -503,62 +520,108 @@ export const History: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-war-dark pb-20 p-4">
+    <div className="min-h-screen bg-war-dark text-slate-100 pb-16">
       {selectedMatch && <ScorecardModal match={selectedMatch} onClose={() => setSelectedMatch(null)} />}
 
-      <header className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
-        <h1 className="text-2xl font-orbitron font-bold text-war-red">
-          BATTLE<span className="text-white">LOGS</span>
-        </h1>
-        <div className="flex flex-wrap gap-2 justify-center">
-           <Button variant={view === 'leaderboard' ? 'primary' : 'secondary'} onClick={() => setView('leaderboard')} className="text-xs py-2 px-3">Winrates</Button>
-           <Button variant={view === 'tournaments' ? 'primary' : 'secondary'} onClick={() => setView('tournaments')} className="text-xs py-2 px-3">Tournaments</Button>
-           <Button variant={view === 'matchups' ? 'primary' : 'secondary'} onClick={() => setView('matchups')} className="text-xs py-2 px-3">Matchups</Button>
-           <Button variant={view === 'analysis' ? 'primary' : 'secondary'} onClick={() => setView('analysis')} className="text-xs py-2 px-3">Player Avg</Button>
-           <Button variant={view === 'game' ? 'primary' : 'secondary'} onClick={() => setView('game')} className="text-xs py-2 px-3">Game Review</Button>
-           <Button variant={view === 'logs' ? 'primary' : 'secondary'} onClick={() => setView('logs')} className="text-xs py-2 px-3">History</Button>
-           <Button variant="secondary" onClick={() => navigate('/')} className="text-xs py-2 px-3">&larr; App</Button>
+      <header className="sticky top-0 z-30 h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
+              BATTLE<span className="text-war-red">STATS</span>
+            </h1>
+            <span className="hidden sm:inline-block text-[11px] font-mono text-slate-500 whitespace-nowrap">
+              {isDemoMode() ? 'DEMO' : 'SHEETS'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <EditionSwitch value={editionFilter} onChange={setEditionFilter} includeAll compact />
+            <button
+              type="button"
+              aria-label="Sync & Storage Settings"
+              onClick={() => setIsSettingsOpen(true)}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+            >
+              &larr; Match
+            </button>
+          </div>
         </div>
       </header>
 
+      <div className="border-b border-white/10 bg-war-panel/60">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 flex gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'leaderboard', label: 'Winrates' },
+            { id: 'logs', label: 'History' },
+            { id: 'matchups', label: 'Matchups' },
+            { id: 'tournaments', label: 'Tournaments' },
+            { id: 'analysis', label: 'Player Avg' },
+            { id: 'game', label: 'Match Replay' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setView(tab.id as any)}
+              className={`min-h-[38px] px-3.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                view === tab.id
+                  ? 'bg-war-red text-white'
+                  : 'text-slate-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5">
       {loading ? (
-        <div className="text-center text-zinc-500 font-orbitron animate-pulse mt-20">Accessing Archives...</div>
+        <div className="text-center text-slate-400 text-sm py-20">Loading match history...</div>
       ) : error ? (
-        <div className="text-center mt-20 p-6 bg-war-panel border border-red-900 rounded-lg max-w-lg mx-auto">
-          <p className="text-red-400 font-bold mb-4 font-orbitron">Connection Failed</p>
-          <p className="text-zinc-400 mb-4">{error}</p>
+        <div className="text-center mt-12 p-6 bg-war-panel border border-red-500/30 rounded-xl max-w-lg mx-auto space-y-3">
+          <p className="text-red-400 font-display text-xl font-bold">Connection Failed</p>
+          <p className="text-slate-400 text-sm">{error}</p>
           <Button onClick={loadData} variant="primary">Retry Connection</Button>
         </div>
       ) : (
-        <div className="max-w-5xl mx-auto space-y-8 animate-fade-in">
+        <div className="space-y-6">
           
           {/* WINRATES VIEW */}
           {view === 'leaderboard' && (
-              <div className="bg-war-panel border border-zinc-700 rounded-lg p-6 shadow-xl">
-                 <div className="flex flex-col md:flex-row justify-between items-center mb-4 border-b border-zinc-700 pb-2 gap-3">
-                   <h2 className="text-xl font-orbitron text-white">
+              <div className="bg-war-panel border border-white/10 rounded-xl p-4 sm:p-6">
+                 <div className="flex flex-col md:flex-row justify-between md:items-center mb-4 border-b border-white/10 pb-4 gap-3">
+                   <h2 className="text-xl font-display font-bold tracking-wide text-white">
                      Leaderboard
                    </h2>
-                   <div className="flex flex-wrap gap-4 justify-center">
-                     <div className="flex gap-2 bg-black/20 p-1 rounded border border-zinc-800">
+                   <div className="flex flex-wrap gap-2">
+                     <div className="flex gap-1 bg-war-dark p-1 rounded-lg border border-white/10">
                        {['all', '2000', 'sub2000'].map(f => (
                          <button 
                             key={f}
+                            type="button"
                             onClick={() => setWinrateFilter(f as any)} 
-                            className={`text-[10px] px-2 py-1 rounded transition-colors uppercase font-bold ${winrateFilter === f ? 'bg-war-red text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                            className={`text-xs min-h-[34px] px-2.5 rounded-md transition-colors font-medium whitespace-nowrap ${winrateFilter === f ? 'bg-war-red text-white' : 'text-slate-400 hover:text-white'}`}
                          >
                            {f === 'all' ? 'All Pts' : f === '2000' ? '2000' : '<2000'}
                          </button>
                        ))}
                      </div>
-                     <div className="flex gap-2 bg-black/20 p-1 rounded border border-zinc-800">
+                     <div className="flex gap-1 bg-war-dark p-1 rounded-lg border border-white/10">
                        {['all', 'Tournament', 'Colosseum'].map(f => (
                          <button 
                             key={f}
+                            type="button"
                             onClick={() => setGameModeFilter(f as any)} 
-                            className={`text-[10px] px-2 py-1 rounded transition-colors uppercase font-bold ${gameModeFilter === f ? 'bg-war-red text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                            className={`text-xs min-h-[34px] px-2.5 rounded-md transition-colors font-medium whitespace-nowrap ${gameModeFilter === f ? 'bg-war-red text-white' : 'text-slate-400 hover:text-white'}`}
                          >
-                           {f}
+                           {f === 'all' ? 'All Modes' : f}
                          </button>
                        ))}
                      </div>
@@ -568,26 +631,26 @@ export const History: React.FC = () => {
                  <div className="overflow-x-auto">
                    <table className="w-full text-left border-collapse">
                      <thead>
-                       <tr className="text-war-gray text-xs font-orbitron uppercase border-b border-zinc-700">
-                         <th className="p-3">Player</th>
-                         <th className="p-3">Army</th>
-                         <th className="p-3 text-center">Games</th>
-                         <th className="p-3 text-center">W / L / D</th>
-                         <th className="p-3 text-right">Win %</th>
+                       <tr className="text-slate-400 text-xs font-medium border-b border-white/10">
+                         <th className="py-3 px-3">Player</th>
+                         <th className="py-3 px-3">Army</th>
+                         <th className="py-3 px-3 text-center">Games</th>
+                         <th className="py-3 px-3 text-center">W / L / D</th>
+                         <th className="py-3 px-3 text-right">Win %</th>
                        </tr>
                      </thead>
                      <tbody>
                        {winrates.length === 0 ? (
-                         <tr><td colSpan={5} className="p-4 text-center text-zinc-500">No matches found for this category.</td></tr>
+                         <tr><td colSpan={5} className="p-6 text-center text-slate-500 text-sm">No matches found for this category.</td></tr>
                        ) : winrates.map((stat, idx) => (
-                         <tr key={idx} className="border-b border-zinc-800 hover:bg-zinc-800/50 transition-colors text-sm font-mono text-gray-300">
-                           <td className="p-3 font-bold text-white">{stat.player}</td>
-                           <td className="p-3 text-zinc-400">{stat.army}</td>
-                           <td className="p-3 text-center">{stat.total}</td>
-                           <td className="p-3 text-center text-zinc-400">
-                             <span className="text-green-400">{stat.wins}</span> / <span className="text-red-400">{stat.losses}</span> / {stat.draws}
+                         <tr key={idx} className="border-b border-white/5 hover:bg-white/[0.03] transition-colors text-sm text-slate-300">
+                           <td className="py-3 px-3 font-semibold text-white">{stat.player}</td>
+                           <td className="py-3 px-3 text-slate-400">{stat.army}</td>
+                           <td className="py-3 px-3 text-center font-mono tabular-nums">{stat.total}</td>
+                           <td className="py-3 px-3 text-center font-mono tabular-nums text-slate-400">
+                             <span className="text-emerald-400">{stat.wins}</span> / <span className="text-red-400">{stat.losses}</span> / {stat.draws}
                            </td>
-                           <td className="p-3 text-right font-bold text-war-red">
+                           <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-white">
                              {stat.rate.toFixed(1)}%
                            </td>
                          </tr>
@@ -600,19 +663,22 @@ export const History: React.FC = () => {
 
           {/* TOURNAMENTS VIEW */}
           {view === 'tournaments' && (
-              <div className="space-y-6">
+              <div className="space-y-4">
                  {tournamentGroups.length === 0 ? (
-                    <div className="text-center text-zinc-500">No tournament games found.</div>
+                    <div className="bg-war-panel border border-white/10 rounded-xl p-10 text-center text-slate-400 text-sm">No tournament games found.</div>
                  ) : (
                     tournamentGroups.map(group => {
                         const isBracketView = bracketViews[group.id];
                         return (
-                        <div key={group.id} className="bg-war-panel border border-zinc-700 rounded-lg p-6 shadow-xl">
-                           <div className="flex justify-between items-center mb-4 border-b border-zinc-700 pb-2">
-                              <h2 className="text-xl font-orbitron text-white">Tournament: <span className="text-war-red">{group.id.split('_')[0]}</span></h2>
+                        <div key={group.id} className="bg-war-panel border border-white/10 rounded-xl p-4 sm:p-6">
+                           <div className="flex justify-between items-center mb-4 border-b border-white/10 pb-3 gap-2">
+                              <h2 className="text-lg sm:text-xl font-display font-bold text-white truncate">
+                                Tournament: <span className="text-war-red">{group.id.split('_')[0]}</span>
+                              </h2>
                               <button 
+                                type="button"
                                 onClick={() => toggleBracketView(group.id)}
-                                className={`text-[10px] px-3 py-1 rounded font-orbitron uppercase transition-all ${isBracketView ? 'bg-war-red text-white' : 'bg-zinc-800 text-zinc-400 hover:text-white'}`}
+                                className={`text-xs min-h-[36px] px-3 rounded-lg font-medium transition-colors whitespace-nowrap ${isBracketView ? 'bg-war-red text-white' : 'bg-war-surface text-slate-300 border border-white/10 hover:text-white'}`}
                               >
                                 {isBracketView ? 'List View' : 'Bracket View'}
                               </button>
@@ -621,26 +687,28 @@ export const History: React.FC = () => {
                            {isBracketView ? (
                              renderTournamentBracket(group.matches)
                            ) : (
-                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                                 {group.matches.map(m => {
                                   const s1 = getScore(m, 'p1');
                                   const s2 = getScore(m, 'p2');
                                   return (
-                                    <div key={m.id} className="bg-black/30 p-3 rounded border border-zinc-800 hover:border-zinc-600 cursor-pointer" onClick={() => setSelectedMatch(m)}>
-                                       <div className="text-[10px] text-zinc-500 mb-2 flex justify-between">
-                                          <div className="flex gap-2 items-center">
-                                             <span>{new Date(m.date).toLocaleDateString()}</span>
-                                             {m.gameMode && (
-                                               <span className={`px-1.5 py-0.5 rounded-[2px] text-[9px] font-bold uppercase ${m.gameMode === 'Tournament' ? 'bg-blue-900/40 text-blue-300 border border-blue-800/50' : 'bg-amber-900/40 text-amber-300 border border-amber-800/50'}`}>
-                                                 {m.gameMode}
-                                               </span>
-                                             )}
-                                          </div>
+                                    <div key={m.id} className="bg-war-surface p-3.5 rounded-xl border border-white/10 hover:border-white/25 cursor-pointer transition-colors" onClick={() => setSelectedMatch(m)}>
+                                       <div className="text-xs text-slate-400 mb-2 flex justify-between items-center font-mono tabular-nums">
+                                          <span>{new Date(m.date).toLocaleDateString()}</span>
+                                          {m.gameMode && (
+                                            <span className="text-[11px] font-sans text-slate-300">
+                                              {m.gameMode}
+                                            </span>
+                                          )}
                                        </div>
-                                       <div className="flex justify-between items-center text-sm">
-                                          <span className={s1 > s2 ? 'text-green-400 font-bold' : 'text-zinc-400'}>{m.player1} ({s1})</span>
-                                          <span className="text-zinc-600 text-xs px-2">VS</span>
-                                          <span className={s2 > s1 ? 'text-green-400 font-bold' : 'text-zinc-400'}>{m.player2} ({s2})</span>
+                                       <div className="flex justify-between items-center text-sm gap-2">
+                                          <span className={`truncate ${s1 > s2 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}`}>
+                                            {m.player1} <span className="font-mono tabular-nums">({s1})</span>
+                                          </span>
+                                          <span className="text-slate-500 text-xs shrink-0">vs</span>
+                                          <span className={`truncate text-right ${s2 > s1 ? 'text-emerald-400 font-semibold' : 'text-slate-300'}`}>
+                                            {m.player2} <span className="font-mono tabular-nums">({s2})</span>
+                                          </span>
                                        </div>
                                     </div>
                                   );
@@ -655,73 +723,71 @@ export const History: React.FC = () => {
 
           {/* MATCHUPS VIEW */}
           {view === 'matchups' && (
-              <div className="space-y-6">
-                 <div className="bg-war-panel border border-zinc-700 rounded-lg p-6 shadow-xl">
-                    <div className="flex flex-col md:flex-row justify-between items-center gap-4 mb-6 border-b border-zinc-700 pb-4">
-                       <h2 className="text-xl font-orbitron text-white">Player Matchups</h2>
-                       <div className="flex flex-wrap gap-4 justify-center items-center">
-                          <div className="flex gap-2 bg-black/20 p-1 rounded border border-zinc-800">
+              <div className="space-y-4">
+                 <div className="bg-war-panel border border-white/10 rounded-xl p-4 sm:p-6">
+                    <div className="flex flex-col md:flex-row justify-between md:items-center gap-3 mb-6 border-b border-white/10 pb-4">
+                       <h2 className="text-xl font-display font-bold text-white">Player Matchups</h2>
+                       <div className="flex flex-wrap gap-2 items-center">
+                          <div className="flex gap-1 bg-war-dark p-1 rounded-lg border border-white/10">
                             {['all', '2000', 'sub2000'].map(f => (
                               <button 
                                  key={f}
+                                 type="button"
                                  onClick={() => setWinrateFilter(f as any)} 
-                                 className={`text-[10px] px-2 py-1 rounded transition-colors uppercase font-bold ${winrateFilter === f ? 'bg-war-red text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                 className={`text-xs min-h-[34px] px-2.5 rounded-md transition-colors font-medium whitespace-nowrap ${winrateFilter === f ? 'bg-war-red text-white' : 'text-slate-400 hover:text-white'}`}
                               >
                                 {f === 'all' ? 'All Pts' : f === '2000' ? '2000' : '<2000'}
                               </button>
                             ))}
                           </div>
-                          <div className="flex gap-2 bg-black/20 p-1 rounded border border-zinc-800">
+                          <div className="flex gap-1 bg-war-dark p-1 rounded-lg border border-white/10">
                             {['all', 'Tournament', 'Colosseum'].map(f => (
                               <button 
                                  key={f}
+                                 type="button"
                                  onClick={() => setGameModeFilter(f as any)} 
-                                 className={`text-[10px] px-2 py-1 rounded transition-colors uppercase font-bold ${gameModeFilter === f ? 'bg-war-red text-white' : 'text-zinc-500 hover:text-zinc-300'}`}
+                                 className={`text-xs min-h-[34px] px-2.5 rounded-md transition-colors font-medium whitespace-nowrap ${gameModeFilter === f ? 'bg-war-red text-white' : 'text-slate-400 hover:text-white'}`}
                               >
-                                {f}
+                                {f === 'all' ? 'All Modes' : f}
                               </button>
                             ))}
                           </div>
-                          <div className="h-6 w-px bg-zinc-800 hidden md:block"></div>
-                          <div className="flex items-center gap-2">
-                             <span className="text-xs text-zinc-500 uppercase font-orbitron">Player:</span>
-                             <select 
-                               value={matchupPlayer}
-                               onChange={(e) => setMatchupPlayer(e.target.value)}
-                               className="bg-black border border-zinc-800 text-white text-xs rounded px-3 py-1.5 focus:outline-none focus:border-war-red"
-                             >
-                                <option value="all">All Players</option>
-                                {allPlayersList.map(p => (
-                                  <option key={p} value={p}>{p}</option>
-                                ))}
-                             </select>
-                          </div>
+                          <select 
+                            value={matchupPlayer}
+                            onChange={(e) => setMatchupPlayer(e.target.value)}
+                            className="bg-war-surface border border-white/10 text-white text-xs rounded-lg px-3 min-h-[40px] focus:outline-none focus:border-war-red"
+                          >
+                             <option value="all">All Players</option>
+                             {allPlayersList.map(p => (
+                               <option key={p} value={p}>{p}</option>
+                             ))}
+                          </select>
                        </div>
                     </div>
 
-                    <div className="space-y-8">
+                    <div className="space-y-4">
                        {Object.keys(playerMatchups).length === 0 ? (
-                         <div className="text-center text-zinc-500 py-10">No matches recorded yet.</div>
+                         <div className="text-center text-slate-500 text-sm py-10">No matches recorded yet.</div>
                        ) : (
                          Object.entries(playerMatchups)
                            .filter(([player]) => matchupPlayer === 'all' || player === matchupPlayer)
                            .sort(([a], [b]) => a.localeCompare(b))
                            .map(([player, opponents]) => (
-                             <div key={player} className="bg-black/20 rounded-lg border border-zinc-800 overflow-hidden">
-                                <div className="bg-zinc-900/50 px-4 py-2 border-b border-zinc-800 flex justify-between items-center">
-                                   <h3 className="text-war-red font-orbitron text-sm font-bold uppercase">{player}</h3>
-                                   <span className="text-[10px] text-zinc-500 uppercase">Opponent Statistics</span>
+                             <div key={player} className="bg-war-surface rounded-xl border border-white/10 overflow-hidden">
+                                <div className="bg-war-dark/50 px-4 py-2.5 border-b border-white/10 flex justify-between items-center">
+                                   <h3 className="text-white font-display text-base font-bold tracking-wide">{player}</h3>
+                                   <span className="text-xs text-slate-400">Head-to-Head</span>
                                 </div>
                                 <div className="overflow-x-auto">
                                    <table className="w-full text-left border-collapse">
                                       <thead>
-                                         <tr className="text-zinc-500 text-[10px] font-orbitron uppercase border-b border-zinc-800">
-                                            <th className="p-3">Opponent</th>
-                                            <th className="p-3 text-center">Played</th>
-                                            <th className="p-3 text-center">W</th>
-                                            <th className="p-3 text-center">D</th>
-                                            <th className="p-3 text-center">L</th>
-                                            <th className="p-3 text-right">Win %</th>
+                                         <tr className="text-slate-400 text-xs font-medium border-b border-white/10">
+                                            <th className="py-2.5 px-3">Opponent</th>
+                                            <th className="py-2.5 px-3 text-center">Played</th>
+                                            <th className="py-2.5 px-3 text-center">W</th>
+                                            <th className="py-2.5 px-3 text-center">D</th>
+                                            <th className="py-2.5 px-3 text-center">L</th>
+                                            <th className="py-2.5 px-3 text-right">Win %</th>
                                          </tr>
                                       </thead>
                                       <tbody>
@@ -730,13 +796,13 @@ export const History: React.FC = () => {
                                            .map(([opponent, stats]) => {
                                              const winRate = ((stats.wins / stats.total) * 100).toFixed(1);
                                              return (
-                                               <tr key={opponent} className="border-b border-zinc-900/50 hover:bg-zinc-800/30 transition-colors text-xs font-mono text-gray-300">
-                                                  <td className="p-3 font-bold text-zinc-200">{opponent}</td>
-                                                  <td className="p-3 text-center">{stats.total}</td>
-                                                  <td className="p-3 text-center text-green-400">{stats.wins}</td>
-                                                  <td className="p-3 text-center text-zinc-500">{stats.draws}</td>
-                                                  <td className="p-3 text-center text-red-400">{stats.losses}</td>
-                                                  <td className="p-3 text-right font-orbitron text-war-red">{winRate}%</td>
+                                               <tr key={opponent} className="border-b border-white/5 hover:bg-white/[0.03] transition-colors text-xs sm:text-sm text-slate-300">
+                                                  <td className="py-2.5 px-3 font-medium text-white">{opponent}</td>
+                                                  <td className="py-2.5 px-3 text-center font-mono tabular-nums">{stats.total}</td>
+                                                  <td className="py-2.5 px-3 text-center font-mono tabular-nums text-emerald-400">{stats.wins}</td>
+                                                  <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500">{stats.draws}</td>
+                                                  <td className="py-2.5 px-3 text-center font-mono tabular-nums text-red-400">{stats.losses}</td>
+                                                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-white">{winRate}%</td>
                                                </tr>
                                              );
                                            })}
@@ -753,67 +819,84 @@ export const History: React.FC = () => {
 
           {/* MATCH LOGS */}
           {view === 'logs' && (
-              <div className="space-y-4">
-                 <h2 className="text-xl font-orbitron text-white">Full Match History</h2>
-                 {matches.length === 0 ? <div className="text-center text-zinc-500">No matches found.</div> : 
-                 matches.map((m) => {
+              <div className="space-y-3">
+                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                   <h2 className="text-xl font-display font-bold text-white">Full Match History</h2>
+                   <span className="text-xs font-mono text-slate-400 tabular-nums">
+                     Showing {editionMatches.length} {editionFilter === 'all' ? 'total' : editionFilter} match{editionMatches.length === 1 ? '' : 'es'}
+                   </span>
+                 </div>
+                 {editionMatches.length === 0 ? (
+                   <div className="bg-war-panel border border-white/10 rounded-xl p-10 text-center text-slate-400 text-sm">No matches found.</div>
+                 ) : (
+                 editionMatches.map((m) => {
                    const s1 = getScore(m, 'p1');
                    const s2 = getScore(m, 'p2');
                    const canViewScorecard = m.rawRounds && m.rawRounds.length > 0;
+                   const matchEdition = m.edition || '10th';
                    
                    return (
-                   <div key={m.id} className="bg-war-panel border border-zinc-700 rounded-lg p-4 flex flex-col md:flex-row gap-4 items-center shadow-lg hover:border-war-red/50 transition-colors group relative">
-                      <div className="flex-1 w-full">
-                         <div className="text-xs text-war-gray mb-1 flex justify-between">
-                            <div className="flex gap-2 items-center">
-                              <span>{new Date(m.date).toLocaleDateString()}</span>
-                              {m.gameMode && (
-                                <span className={`px-1.5 py-0.5 rounded-[2px] text-[9px] font-bold uppercase ${m.gameMode === 'Tournament' ? 'bg-blue-900/40 text-blue-300 border border-blue-800/50' : 'bg-amber-900/40 text-amber-300 border border-amber-800/50'}`}>
-                                  {m.gameMode}
-                                </span>
-                              )}
-                            </div>
-                            <span className="uppercase tracking-wider font-bold text-war-red">{m.mission} <span className="text-zinc-500 text-[10px] ml-1">({m.points}pts)</span></span>
+                   <div key={m.id} className="bg-war-panel border border-white/10 rounded-xl p-4 space-y-3 hover:border-white/20 transition-colors">
+                      <div className="text-xs text-slate-400 flex flex-wrap justify-between gap-2">
+                         <div className="flex gap-2 items-center font-mono tabular-nums">
+                           <span>{new Date(m.date).toLocaleDateString()}</span>
+                           <span aria-hidden="true">·</span>
+                           <span className={matchEdition === '11th' ? 'text-war-red font-semibold' : 'text-slate-200 font-semibold'}>{matchEdition}</span>
+                           {m.gameMode && (
+                             <>
+                               <span aria-hidden="true">·</span>
+                               <span className="font-sans text-slate-300">{m.gameMode}</span>
+                             </>
+                           )}
                          </div>
-                         <div className="flex justify-between items-center bg-black/30 p-3 rounded mb-2">
-                            <div className={`flex-1 text-center ${s1 > s2 ? 'text-green-400 font-bold' : 'text-zinc-400'}`}>
-                               <div className="text-sm uppercase mb-1">{m.player1}</div>
-                               <div className="text-xs text-zinc-500 mb-1">{m.army1}</div>
-                               <div className="text-2xl font-orbitron">{s1}</div>
-                            </div>
-                            <div className="px-4 text-zinc-600 font-bold text-sm">VS</div>
-                            <div className={`flex-1 text-center ${s2 > s1 ? 'text-green-400 font-bold' : 'text-zinc-400'}`}>
-                               <div className="text-sm uppercase mb-1">{m.player2}</div>
-                               <div className="text-xs text-zinc-500 mb-1">{m.army2}</div>
-                               <div className="text-2xl font-orbitron">{s2}</div>
-                            </div>
-                         </div>
-                         {canViewScorecard && (
-                            <div className="text-center flex flex-wrap justify-center gap-2">
-                               <button 
-                                 onClick={() => setSelectedMatch(m)}
-                                 className="text-xs uppercase tracking-widest text-zinc-500 hover:text-white transition-colors py-1 px-3 border border-zinc-800 hover:border-zinc-600 rounded"
-                               >
-                                 View Score
-                               </button>
-                               <button 
-                                 onClick={() => navigate('/', { state: { editMatch: m } })}
-                                 className="text-xs uppercase tracking-widest text-war-red-dim hover:text-war-red transition-colors py-1 px-3 border border-zinc-800 hover:border-war-red/30 rounded"
-                               >
-                                 Edit
-                               </button>
-                            </div>
-                         )}
+                         <span className="font-medium text-white tabular-nums">
+                           {m.mission} <span className="text-slate-400 font-mono text-[11px] ml-1">({m.points} pts)</span>
+                         </span>
                       </div>
+                      <div className="flex justify-between items-center bg-war-surface border border-white/5 p-3 rounded-xl gap-2">
+                         <div className={`flex-1 text-center min-w-0 ${s1 > s2 ? 'text-emerald-400' : 'text-slate-300'}`}>
+                            <div className="text-sm font-semibold truncate">{m.player1}</div>
+                            <div className="text-xs text-slate-400 truncate mt-0.5">
+                              {m.p1Role ? `${m.p1Role} · ` : ''}{m.army1}
+                            </div>
+                            <div className="text-2xl font-display font-bold tabular-nums mt-1">{s1}</div>
+                         </div>
+                         <div className="px-2 text-slate-500 text-xs uppercase font-medium shrink-0">vs</div>
+                         <div className={`flex-1 text-center min-w-0 ${s2 > s1 ? 'text-emerald-400' : 'text-slate-300'}`}>
+                            <div className="text-sm font-semibold truncate">{m.player2}</div>
+                            <div className="text-xs text-slate-400 truncate mt-0.5">
+                              {m.p2Role ? `${m.p2Role} · ` : ''}{m.army2}
+                            </div>
+                            <div className="text-2xl font-display font-bold tabular-nums mt-1">{s2}</div>
+                         </div>
+                      </div>
+                      {canViewScorecard && (
+                         <div className="flex justify-end gap-2">
+                            <button 
+                              type="button"
+                              onClick={() => setSelectedMatch(m)}
+                              className="min-h-[38px] text-xs font-medium text-slate-200 hover:text-white transition-colors px-3.5 bg-war-surface border border-white/10 hover:border-white/25 rounded-lg whitespace-nowrap"
+                            >
+                              View Scorecard
+                            </button>
+                            <button 
+                              type="button"
+                              onClick={() => navigate('/', { state: { editMatch: m } })}
+                              className="min-h-[38px] text-xs font-medium text-red-400 hover:text-red-300 transition-colors px-3.5 bg-war-surface border border-white/10 hover:border-red-500/40 rounded-lg whitespace-nowrap"
+                            >
+                              Edit Match
+                            </button>
+                         </div>
+                      )}
                    </div>
-                 )})}
+                 )}))}
               </div>
           )}
 
           {/* PLAYER AVERAGE ANALYSIS */}
           {view === 'analysis' && (
-             <div className="bg-war-panel border border-zinc-700 rounded-lg p-6 shadow-xl min-h-[500px]">
-                <h2 className="text-xl font-orbitron text-white mb-6">Player Average Performance</h2>
+             <div className="bg-war-panel border border-white/10 rounded-xl p-4 sm:p-6 min-h-[460px]">
+                <h2 className="text-xl font-display font-bold text-white mb-5">Player Average Performance</h2>
                 <div className="mb-6 max-w-xs">
                    <Select 
                       options={allPlayers.map(p => ({ label: p, value: p }))} 
@@ -827,29 +910,29 @@ export const History: React.FC = () => {
                   <div className="h-80 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={playerAverageData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-                        <XAxis dataKey="round" stroke="#666" />
-                        <YAxis stroke="#666" label={{ value: 'VP (Cumulative)', angle: -90, position: 'insideLeft', fill:'#666' }}/>
-                        <Tooltip contentStyle={{ backgroundColor: '#1e1e1e', border: '1px solid #333' }} />
-                        <Legend />
-                        <Line type="monotone" dataKey="Total" stroke="#fff" strokeWidth={3} />
-                        <Line type="monotone" dataKey="Primary" stroke="#ff2d2d" strokeWidth={2} />
-                        <Line type="monotone" dataKey="Secondary" stroke="#3b82f6" strokeWidth={2} />
-                        <Line type="monotone" dataKey="Challenger" stroke="#fbbf24" strokeWidth={2} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                        <XAxis dataKey="round" stroke="#94A3B8" tick={{ fontSize: 11 }} />
+                        <YAxis stroke="#94A3B8" tick={{ fontSize: 11 }} label={{ value: 'VP (Cumulative)', angle: -90, position: 'insideLeft', fill:'#94A3B8', fontSize: 11 }}/>
+                        <Tooltip contentStyle={{ backgroundColor: '#13161C', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', fontSize: '12px' }} />
+                        <Legend wrapperStyle={{ fontSize: '12px' }} />
+                        <Line type="monotone" dataKey="Total" stroke="#FFFFFF" strokeWidth={2.5} />
+                        <Line type="monotone" dataKey="Primary" stroke="#EF4444" strokeWidth={2} />
+                        <Line type="monotone" dataKey="Secondary" stroke="#3B82F6" strokeWidth={2} />
+                        <Line type="monotone" dataKey="Challenger" stroke="#F59E0B" strokeWidth={2} />
                       </LineChart>
                     </ResponsiveContainer>
-                    <p className="text-center text-xs text-zinc-500 mt-4">Graph shows Cumulative Average VP over 5 rounds.</p>
+                    <p className="text-center text-xs text-slate-400 mt-4">Cumulative Average VP over 5 rounds.</p>
                   </div>
                 ) : (
-                  <div className="text-center text-zinc-500 mt-20">Select a player with recorded games to see analysis.</div>
+                  <div className="text-center text-slate-500 text-sm mt-20">Select a player with recorded games to see analysis.</div>
                 )}
              </div>
           )}
 
           {/* SINGLE GAME ANALYSIS */}
           {view === 'game' && (
-             <div className="bg-war-panel border border-zinc-700 rounded-lg p-6 shadow-xl min-h-[500px]">
-                <h2 className="text-xl font-orbitron text-white mb-6">Match Replay</h2>
+             <div className="bg-war-panel border border-white/10 rounded-xl p-4 sm:p-6 min-h-[460px]">
+                <h2 className="text-xl font-display font-bold text-white mb-5">Match Replay</h2>
                 <div className="mb-6 max-w-md">
                    <Select 
                       options={allGameOptions} 
@@ -863,24 +946,32 @@ export const History: React.FC = () => {
                   <div className="h-80 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={singleGameData.data}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#333" />
-                        <XAxis dataKey="round" stroke="#666" />
-                        <YAxis stroke="#666" label={{ value: 'VP', angle: -90, position: 'insideLeft', fill:'#666' }} />
-                        <Tooltip contentStyle={{ backgroundColor: '#1e1e1e', border: '1px solid #333' }} />
-                        <Legend />
-                        <Line type="monotone" dataKey={singleGameData.p1} stroke="#ff2d2d" strokeWidth={3} dot={{r:6}} />
-                        <Line type="monotone" dataKey={singleGameData.p2} stroke="#3b82f6" strokeWidth={3} dot={{r:6}} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                        <XAxis dataKey="round" stroke="#94A3B8" tick={{ fontSize: 11 }} />
+                        <YAxis stroke="#94A3B8" tick={{ fontSize: 11 }} label={{ value: 'VP', angle: -90, position: 'insideLeft', fill:'#94A3B8', fontSize: 11 }} />
+                        <Tooltip contentStyle={{ backgroundColor: '#13161C', border: '1px solid rgba(255,255,255,0.12)', borderRadius: '8px', fontSize: '12px' }} />
+                        <Legend wrapperStyle={{ fontSize: '12px' }} />
+                        <Line type="monotone" dataKey={singleGameData.p1} stroke="#EF4444" strokeWidth={2.5} dot={{r:5}} />
+                        <Line type="monotone" dataKey={singleGameData.p2} stroke="#3B82F6" strokeWidth={2.5} dot={{r:5}} />
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="text-center text-zinc-500 mt-20">Select a match to view the scoring timeline.</div>
+                  <div className="text-center text-slate-500 text-sm mt-20">Select a match to view the scoring timeline.</div>
                 )}
              </div>
           )}
 
         </div>
       )}
+      </main>
+
+      <SheetSettingsModal 
+        isOpen={isSettingsOpen} 
+        onClose={() => setIsSettingsOpen(false)} 
+        onSettingsChanged={() => setReRenderTrigger(prev => prev + 1)}
+      />
     </div>
   );
 };
+

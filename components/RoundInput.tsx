@@ -1,11 +1,14 @@
-
 import React, { useMemo, useState, useEffect } from 'react';
-import { PlayerRoundData, ArmyData, ScoringRule } from '../types';
-import { GENERAL_STRATAGEMS, DETACHMENT_STRATAGEMS, SECONDARIES, SECONDARY_SCORING, PRIMARY_SCORING } from '../constants';
+import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole } from '../types';
+import { DETACHMENT_STRATAGEMS, PRIMARY_SCORING, getEditionRules, capRoundSecondary } from '../constants';
 import { Input } from './ui/Input';
 import { Select } from './ui/Select';
+import { ChevronDown, Check, Search } from 'lucide-react';
 
 interface RoundInputProps {
+  edition: Edition;
+  playerRole: PlayerRole;
+  battleReady?: boolean;
   playerData: PlayerRoundData;
   playerName: string;
   armyData?: ArmyData;
@@ -20,32 +23,28 @@ interface RoundInputProps {
   scoredSecondaries: string[];
 }
 
-// Subcomponent for Scoring Control
-const ScoreControl: React.FC<{ 
-  label: string; 
-  value: number; 
-  rule: ScoringRule; 
-  onChange: (val: number) => void; 
+const ScoreControl: React.FC<{
+  label: string;
+  value: number;
+  rule: ScoringRule;
+  onChange: (val: number) => void;
 }> = ({ label, value, rule, onChange }) => {
-  
-  // Track manual clicks to differentiate between combinations that sum to the same value (e.g., 5 vs 5)
   const [manualSelection, setManualSelection] = useState<Map<number, number[]> | null>(null);
 
-  // Reset manual selection if the external value doesn't match the internal sum (e.g. Reset button, or data load)
   useEffect(() => {
     if (manualSelection) {
       let sum = 0;
       const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
       manualSelection.forEach((indices, gIdx) => {
         if (groups[gIdx]) {
-           let gSum = 0;
-           indices.forEach(i => gSum += groups[gIdx].buttons[i]);
-           if (groups[gIdx].max && gSum > groups[gIdx].max!) gSum = groups[gIdx].max!;
-           sum += gSum;
+          let gSum = 0;
+          indices.forEach(i => (gSum += groups[gIdx].buttons[i]));
+          if (groups[gIdx].max && gSum > groups[gIdx].max!) gSum = groups[gIdx].max!;
+          sum += gSum;
         }
       });
       if (rule.max && sum > rule.max) sum = rule.max;
-      
+
       if (sum !== value) {
         setManualSelection(null);
       }
@@ -59,30 +58,23 @@ const ScoreControl: React.FC<{
     onChange(next);
   };
 
-  // SOLVER: Reverse-engineer which buttons are active based on the single integer score
-  // Used as fallback when no manual interaction has happened yet (e.g. page load)
   const activeIndices = useMemo<Map<number, number[]>>(() => {
-    // If user has manually clicked, prioritize that visual state
     if (manualSelection) return manualSelection;
-
     if (rule.type !== 'additive') return new Map<number, number[]>();
-    
+
     const target = value;
     const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
 
-    // Greedy Solver: Try to fill groups in order (0, 1, 2...)
-    // This provides a deterministic "Default" state for a given score.
     const solve = (gIdx: number, currentScore: number, state: Map<number, number[]>): Map<number, number[]> | null => {
       if (currentScore === target) return state;
       if (gIdx >= groups.length) return null;
 
       const group = groups[gIdx];
       const buttons = group.buttons;
-      
-      // Generate all combinations for this group
       const n = buttons.length;
-      const combinations: { indices: number[], sum: number }[] = [];
-      for (let i = 0; i < (1 << n); i++) {
+      const combinations: { indices: number[]; sum: number }[] = [];
+
+      for (let i = 0; i < 1 << n; i++) {
         const indices: number[] = [];
         let sum = 0;
         for (let j = 0; j < n; j++) {
@@ -91,43 +83,31 @@ const ScoreControl: React.FC<{
             sum += buttons[j];
           }
         }
-        // Group Cap
         if (group.max && sum > group.max) sum = group.max;
         combinations.push({ indices, sum });
       }
 
-      // Sort combinations: Prefer higher sums to fill quota, then fewer buttons
       combinations.sort((a, b) => b.sum - a.sum);
 
       for (const combo of combinations) {
-        // Optimization: Don't exceed target
         if (currentScore + combo.sum > target) continue;
-
         const newState = new Map(state);
         newState.set(gIdx, combo.indices);
-        
-        // If exact match
         if (currentScore + combo.sum === target) return newState;
-
-        // Otherwise recurse
         const result = solve(gIdx + 1, currentScore + combo.sum, newState);
         if (result) return result;
       }
-      
+
       return null;
     };
 
     return solve(0, 0, new Map()) || new Map();
-
   }, [value, rule, manualSelection]);
 
   const handleAdditiveToggle = (groupIndex: number, buttonIndex: number, isActive: boolean) => {
     const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
-    
-    // Start with current visual state
     const nextState = new Map<number, number[]>(activeIndices);
-    
-    // Update the specific group
+
     const currentGroupIndices = [...(nextState.get(groupIndex) || [])];
     if (isActive) {
       const idx = currentGroupIndices.indexOf(buttonIndex);
@@ -137,46 +117,46 @@ const ScoreControl: React.FC<{
     }
     nextState.set(groupIndex, currentGroupIndices);
 
-    // Calculate new total score
     let totalScore = 0;
     nextState.forEach((indices, gIdx) => {
       const grp = groups[gIdx];
       let groupSum = 0;
-      indices.forEach(i => groupSum += grp.buttons[i]);
+      indices.forEach(i => (groupSum += grp.buttons[i]));
       if (grp.max && groupSum > grp.max) groupSum = grp.max;
       totalScore += groupSum;
     });
 
     if (rule.max && totalScore > rule.max) totalScore = rule.max;
 
-    // Set manual selection state to lock visuals, then propogate value
     setManualSelection(nextState);
     onChange(totalScore);
   };
 
-  // Determine Groups to render
   const renderGroups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
 
   return (
-    <div className="flex flex-col gap-1 w-full">
-      <div className="flex justify-between items-center">
-        <label className="text-war-gray text-xs font-orbitron uppercase tracking-wider">{label}</label>
+    <div className="flex flex-col gap-2 w-full">
+      <div className="flex justify-between items-baseline">
+        <span className="text-slate-300 text-xs font-medium">{label}</span>
         {rule.type === 'additive' && (
-           <span className="text-white font-orbitron font-bold text-lg">{value}{rule.max ? `/${rule.max}` : ''}</span>
+          <span className="text-white font-mono tabular-nums font-semibold text-sm">
+            {value}
+            {rule.max ? <span className="text-slate-500">/{rule.max}</span> : ''}
+          </span>
         )}
       </div>
-      
-      {/* TIERED / FIXED */}
+
       {(rule.type === 'tiered' || rule.type === 'fixed') && rule.options && (
-        <div className="flex gap-1 flex-wrap">
+        <div className="flex gap-1.5 flex-wrap">
           {rule.options.map(opt => (
             <button
               key={opt}
+              type="button"
               onClick={() => onChange(opt)}
-              className={`flex-1 py-1 px-1 rounded text-xs font-bold border transition-all min-w-[2.5rem] ${
-                value === opt 
-                  ? 'bg-war-red border-war-red text-white' 
-                  : 'bg-zinc-800 border-zinc-700 text-gray-400 hover:bg-zinc-700'
+              className={`flex-1 py-2 px-2 rounded-lg text-sm font-mono tabular-nums font-semibold border transition-colors min-w-[44px] min-h-[44px] active:scale-[0.98] ${
+                value === opt
+                  ? 'bg-war-red border-war-red text-white'
+                  : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
               }`}
             >
               {opt}
@@ -185,94 +165,143 @@ const ScoreControl: React.FC<{
         </div>
       )}
 
-      {/* ADDITIVE GROUPS */}
       {rule.type === 'additive' && (
-        <div className="flex flex-col gap-2">
-           {renderGroups.map((grp, gIdx) => (
-             <div key={gIdx} className="flex flex-col gap-1">
-               {grp.label && <span className="text-[9px] text-zinc-500 uppercase">{grp.label} {grp.max ? `(Max ${grp.max})` : ''}</span>}
-               <div className="flex flex-wrap gap-1">
-                 {grp.buttons.map((btn, bIdx) => {
-                    const isActive = activeIndices.get(gIdx)?.includes(bIdx);
-                    return (
-                      <button
-                        key={bIdx}
-                        onClick={() => handleAdditiveToggle(gIdx, bIdx, !!isActive)}
-                        className={`
-                           w-8 h-8 rounded font-bold text-sm transition-all transform active:scale-95 border
-                           ${isActive 
-                             ? 'bg-green-600 border-green-500 text-white shadow-[0_0_8px_rgba(34,197,94,0.4)]' 
-                             : 'bg-zinc-800 border-zinc-600 text-gray-400 hover:bg-zinc-700'}
-                        `}
-                      >
-                        {btn}
-                      </button>
-                    );
-                 })}
-               </div>
-             </div>
-           ))}
-           <div className="flex justify-end">
-             <button 
-               onClick={() => { setManualSelection(null); onChange(0); }}
-               className="text-[10px] text-red-400 hover:text-red-300 underline"
-             >
-               Reset Score
-             </button>
-           </div>
+        <div className="flex flex-col gap-2.5">
+          {renderGroups.map((grp, gIdx) => (
+            <div key={gIdx} className="flex flex-col gap-1.5">
+              {grp.label && (
+                <span className="text-[11px] text-slate-400">
+                  {grp.label} {grp.max ? `(Max ${grp.max})` : ''}
+                </span>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {grp.buttons.map((btn, bIdx) => {
+                  const isActive = activeIndices.get(gIdx)?.includes(bIdx);
+                  return (
+                    <button
+                      key={bIdx}
+                      type="button"
+                      onClick={() => handleAdditiveToggle(gIdx, bIdx, !!isActive)}
+                      className={`min-w-[44px] min-h-[44px] px-3 rounded-lg font-mono tabular-nums font-semibold text-sm transition-colors active:scale-[0.97] border ${
+                        isActive
+                          ? 'bg-emerald-600 border-emerald-500 text-white'
+                          : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      +{btn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {value > 0 && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setManualSelection(null);
+                  onChange(0);
+                }}
+                className="text-xs text-slate-400 hover:text-war-red transition-colors py-1 px-2"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* CUMULATIVE */}
       {rule.type === 'cumulative' && (
-        <div className="flex items-center gap-2 bg-zinc-900 rounded border border-zinc-700 p-1">
-          <button onClick={() => handleInc(-(rule.increment || 1))} className="w-10 h-8 bg-zinc-800 rounded hover:bg-zinc-700 text-white font-bold">-</button>
-          <div className="flex-1 text-center font-orbitron font-bold text-white text-lg">{value}</div>
-          <button onClick={() => handleInc(rule.increment || 1)} className="w-10 h-8 bg-zinc-800 rounded hover:bg-zinc-700 text-white font-bold">+</button>
+        <div className="flex items-center gap-2 bg-war-surface rounded-lg border border-white/10 p-1">
+          <button
+            type="button"
+            onClick={() => handleInc(-(rule.increment || 1))}
+            className="w-11 h-11 bg-war-panel rounded-md hover:bg-white/10 text-white font-bold"
+          >
+            -
+          </button>
+          <div className="flex-1 text-center font-mono tabular-nums font-bold text-white text-lg">
+            {value}
+          </div>
+          <button
+            type="button"
+            onClick={() => handleInc(rule.increment || 1)}
+            className="w-11 h-11 bg-war-panel rounded-md hover:bg-white/10 text-white font-bold"
+          >
+            +
+          </button>
         </div>
       )}
 
-      {/* MANUAL */}
       {rule.type === 'manual' && (
-         <input 
-           type="number" 
-           value={value} 
-           onChange={(e) => onChange(parseInt(e.target.value) || 0)}
-           className="bg-war-panel border border-zinc-700 rounded p-2 text-white font-mono w-full"
-         />
+        <input
+          type="number"
+          value={value}
+          onChange={e => onChange(parseInt(e.target.value) || 0)}
+          className="bg-war-surface border border-white/10 rounded-lg px-3 py-2.5 min-h-[44px] text-white font-mono tabular-nums w-full"
+        />
       )}
     </div>
   );
 };
 
-export const RoundInput: React.FC<RoundInputProps> = ({ 
-  playerData, playerName, armyData, detachmentName, primaryMission, onChange, isPlayer2, startingCp,
-  priorPrimary, priorSecondary, roundNumber, scoredSecondaries
+export const RoundInput: React.FC<RoundInputProps> = ({
+  edition,
+  playerRole,
+  battleReady,
+  playerData,
+  playerName,
+  armyData,
+  detachmentName,
+  primaryMission,
+  onChange,
+  isPlayer2,
+  startingCp,
+  priorPrimary,
+  priorSecondary,
+  roundNumber,
+  scoredSecondaries
 }) => {
-  
-  const availableStratagems = useMemo(() => {
-    const specific = DETACHMENT_STRATAGEMS[detachmentName] || [];
-    return [...GENERAL_STRATAGEMS, ...specific];
+  const rules = getEditionRules(edition);
+
+  const [isCpOpen, setIsCpOpen] = useState(false);
+  const [isStratagemsOpen, setIsStratagemsOpen] = useState(false);
+  const [stratagemFilter, setStratagemFilter] = useState('');
+
+  const detachmentStratagems = useMemo(() => {
+    return DETACHMENT_STRATAGEMS[detachmentName] || [];
   }, [detachmentName]);
 
+  const filteredCoreStratagems = useMemo(() => {
+    const q = stratagemFilter.trim().toLowerCase();
+    if (!q) return rules.coreStratagems;
+    return rules.coreStratagems.filter(s => s.name.toLowerCase().includes(q));
+  }, [rules.coreStratagems, stratagemFilter]);
+
+  const filteredDetachmentStratagems = useMemo(() => {
+    const q = stratagemFilter.trim().toLowerCase();
+    if (!q) return detachmentStratagems;
+    return detachmentStratagems.filter(s => s.name.toLowerCase().includes(q));
+  }, [detachmentStratagems, stratagemFilter]);
+
   const secondaryOptions = useMemo(() => {
-    return SECONDARIES.map(s => {
-      const isRestrictedInR1 = roundNumber === 1 && (s === 'DISPLAY OF MIGHT' || s === 'DEFEND STRONGHOLD');
+    return rules.secondaries.map(s => {
+      const isRestrictedInR1 = roundNumber === 1 && rules.r1Restricted.includes(s);
       const isAlreadyScored = scoredSecondaries.includes(s);
-      
-      return { 
-        label: isAlreadyScored ? `(SCORED) ${s}` : s, 
+
+      return {
+        label: isAlreadyScored ? `(Scored) ${s}` : isRestrictedInR1 ? `(R1 N/A) ${s}` : s,
         value: s,
         disabled: isRestrictedInR1 || isAlreadyScored
       };
     });
-  }, [roundNumber, scoredSecondaries]);
+  }, [rules, roundNumber, scoredSecondaries]);
 
-  // Determine Scoring Rules
   const primaryRule = PRIMARY_SCORING[primaryMission] || PRIMARY_SCORING['default'];
-  
+
   const getSecondaryRule = (name: string): ScoringRule => {
-    return SECONDARY_SCORING[name] || { type: 'manual' }; 
+    return rules.secondaryScoring[name] || { type: 'manual' };
   };
 
   const updateField = (field: keyof PlayerRoundData, value: any) => {
@@ -293,190 +322,290 @@ export const RoundInput: React.FC<RoundInputProps> = ({
     onChange({ ...playerData, stratagems: newStratagems, cpUsed: Math.max(0, newCost) });
   };
 
-  const calculateCurrentCP = () => {
-    const earned = (playerData.cpEarnedTurn1 ? 1 : 0) + 
-                   (playerData.cpEarnedTurn2 ? 1 : 0) + 
-                   (playerData.cpGainedTurn1 ? 1 : 0) + 
-                   (playerData.cpGainedTurn2 ? 1 : 0) + 
-                   playerData.cpEarnedArmy.reduce((a, b) => a + parseFloat(b), 0);
-    return startingCp + earned - playerData.cpUsed;
+  const roundCpEarned =
+    (playerData.cpEarnedTurn1 ? 1 : 0) +
+    (playerData.cpEarnedTurn2 ? 1 : 0) +
+    (playerData.cpGainedTurn1 ? 1 : 0) +
+    (playerData.cpGainedTurn2 ? 1 : 0) +
+    playerData.cpEarnedArmy.reduce((a, b) => a + parseFloat(b || '0'), 0);
+
+  const currentCp = startingCp + roundCpEarned - playerData.cpUsed;
+
+  const totalPrimary = priorPrimary + playerData.primary;
+  const cappedPrimary = Math.min(rules.primaryCap, totalPrimary);
+
+  const rawRoundSecondary = playerData.secondary1_pts + playerData.secondary2_pts + (playerData.secondary3_pts || 0);
+  const cappedRoundSec = capRoundSecondary(rawRoundSecondary, edition);
+  const totalSecondary = priorSecondary + cappedRoundSec;
+  const cappedSecondary = Math.min(rules.secondaryCap, totalSecondary);
+
+  const isAttacker = playerRole === 'Attacker';
+  const accentText = isAttacker ? 'text-red-400' : 'text-blue-400';
+
+  const renderStratagemRow = (strat: { name: string; cost: number }) => {
+    const isSelected = playerData.stratagems.includes(strat.name);
+    return (
+      <button
+        key={strat.name}
+        type="button"
+        onClick={() => handleStratagemToggle(strat.name, strat.cost)}
+        className={`w-full min-h-[44px] px-3 py-2 rounded-lg text-left text-xs flex justify-between items-center gap-2 transition-colors border ${
+          isSelected
+            ? 'bg-war-red/20 border-war-red/60 text-white font-medium'
+            : 'bg-war-dark/60 border-white/5 text-slate-300 hover:bg-white/5'
+        }`}
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span
+            className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+              isSelected ? 'bg-war-red border-war-red text-white' : 'border-white/20 text-transparent'
+            }`}
+          >
+            <Check className="w-3 h-3" />
+          </span>
+          <span className="truncate">{strat.name}</span>
+        </span>
+        <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+          {strat.cost} CP
+        </span>
+      </button>
+    );
   };
 
-  // Calculate Running Totals with Caps
-  const totalPrimary = priorPrimary + playerData.primary;
-  const cappedPrimary = Math.min(50, totalPrimary);
-  
-  const totalSecondary = priorSecondary + playerData.secondary1_pts + playerData.secondary2_pts + (playerData.secondary3_pts || 0);
-  const cappedSecondary = Math.min(40, totalSecondary);
-
-  const currentCp = calculateCurrentCP();
-  
-  const borderColor = isPlayer2 ? 'border-blue-900/50' : 'border-red-900/50';
-  const headerColor = isPlayer2 ? 'text-blue-400' : 'text-red-400';
-
   return (
-    <div className={`bg-war-panel p-2 rounded-lg border ${borderColor} relative`}>
-      <div className="absolute top-0 right-0 bg-black/40 px-2 py-0.5 rounded-bl-lg border-b border-l border-zinc-700 text-[9px] font-mono text-zinc-400 flex gap-2">
-         <span>pVP: <span className="text-white font-bold">{cappedPrimary}</span></span>
-         <span className="text-zinc-600">|</span>
-         <span>sVP: <span className="text-white font-bold">{cappedSecondary}</span></span>
-         <span className="text-zinc-600">|</span>
-         <span>CP: <span className={currentCp < 0 ? 'text-red-500 font-bold' : 'text-green-500 font-bold'}>{currentCp}</span></span>
-      </div>
-
-      <h3 className={`font-orbitron text-sm font-bold mt-2 mb-3 ${headerColor} truncate`}>{playerName || (isPlayer2 ? 'Player 2' : 'Player 1')}</h3>
-
-      <div className="flex flex-col gap-4 mb-4">
-        {/* Scoring */}
-        <div className="space-y-4">
-          
-          <ScoreControl 
-            label={`Primary: ${primaryMission || 'None'}`}
-            value={playerData.primary}
-            rule={primaryRule}
-            onChange={(val) => updateField('primary', val)}
-          />
-          
-          <div className="p-2 bg-zinc-900/30 rounded border border-zinc-800 space-y-3">
-             <div className="flex flex-col gap-1">
-               <Select 
-                 label="Secondary 1"
-                 options={secondaryOptions} 
-                 placeholder="Select Mission"
-                 value={playerData.secondary1_name}
-                 onChange={e => updateField('secondary1_name', e.target.value)}
-                 className="text-[10px]"
-               />
-               <label className="flex items-center gap-2 text-[9px] text-zinc-500 uppercase cursor-pointer hover:text-war-red transition-colors self-end">
-                 <input 
-                   type="checkbox" 
-                   checked={playerData.secondary1_discarded || false} 
-                   onChange={e => {
-                     const isDiscarded = e.target.checked;
-                     const cpChange = isDiscarded ? 1 : -1;
-                     onChange({
-                       ...playerData,
-                       secondary1_discarded: isDiscarded,
-                       cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                     });
-                   }} 
-                   className="accent-war-red h-3 w-3"
-                 />
-                 Discard (1CP)
-               </label>
-             </div>
-            {playerData.secondary1_name && (
-              <ScoreControl 
-                label="Score"
-                value={playerData.secondary1_pts}
-                rule={getSecondaryRule(playerData.secondary1_name)}
-                onChange={(val) => updateField('secondary1_pts', val)}
-              />
+    <div className="bg-war-panel rounded-xl border border-white/10 p-4 sm:p-5 space-y-5">
+      {/* Header Scoreboard Strip */}
+      <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-white/10">
+        <div className="min-w-0">
+          <h3 className={`font-display text-xl font-bold tracking-wide leading-tight truncate ${accentText}`}>
+            {playerName || (isPlayer2 ? 'Player 2' : 'Player 1')}
+          </h3>
+          <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
+            <span>{edition === '11th' ? `${playerRole} Deck` : playerRole}</span>
+            {detachmentName && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{detachmentName}</span>
+              </>
             )}
-          </div>
-
-          <div className="p-2 bg-zinc-900/30 rounded border border-zinc-800 space-y-3">
-            <div className="flex flex-col gap-1">
-              <Select 
-                label="Secondary 2"
-                options={secondaryOptions} 
-                placeholder="Select Mission"
-                value={playerData.secondary2_name}
-                onChange={e => updateField('secondary2_name', e.target.value)}
-                className="text-[10px]"
-              />
-              <label className="flex items-center gap-2 text-[9px] text-zinc-500 uppercase cursor-pointer hover:text-war-red transition-colors self-end">
-                <input 
-                  type="checkbox" 
-                  checked={playerData.secondary2_discarded || false} 
-                  onChange={e => {
-                    const isDiscarded = e.target.checked;
-                    const cpChange = isDiscarded ? 1 : -1;
-                    onChange({
-                      ...playerData,
-                      secondary2_discarded: isDiscarded,
-                      cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                    });
-                  }} 
-                  className="accent-war-red h-3 w-3"
-                />
-                Discard (1CP)
-              </label>
-            </div>
-             {playerData.secondary2_name && (
-              <ScoreControl 
-                label="Score"
-                value={playerData.secondary2_pts}
-                rule={getSecondaryRule(playerData.secondary2_name)}
-                onChange={(val) => updateField('secondary2_pts', val)}
-              />
-            )}
-          </div>
-
-          {(playerData.secondary1_discarded || playerData.secondary2_discarded) && (
-            <div className="p-2 bg-zinc-900/40 rounded border border-war-red/30 space-y-3 animate-fade-in">
-              <div className="flex flex-col gap-1">
-                <Select 
-                  label="Secondary 3 (Redraw)"
-                  options={secondaryOptions} 
-                  placeholder="Select Mission"
-                  value={playerData.secondary3_name}
-                  onChange={e => updateField('secondary3_name', e.target.value)}
-                  className="text-[10px]"
-                />
-                <span className="text-[9px] text-war-red font-bold uppercase self-end">Active</span>
-              </div>
-              {playerData.secondary3_name && (
-                <ScoreControl 
-                  label="Score"
-                  value={playerData.secondary3_pts}
-                  rule={getSecondaryRule(playerData.secondary3_name)}
-                  onChange={(val) => updateField('secondary3_pts', val)}
-                />
-              )}
-            </div>
-          )}
-
-          <div className="flex flex-col gap-1">
-            <label className="text-[10px] text-zinc-500 uppercase">Challenger VP</label>
-            <input 
-              type="number" 
-              value={playerData.challenger} 
-              onChange={e => updateField('challenger', parseInt(e.target.value) || 0)} 
-              className="bg-zinc-800 border border-zinc-700 rounded p-1 text-xs text-white"
-            />
           </div>
         </div>
 
-        {/* Command Points & Stratagems */}
-        <div className="space-y-3 bg-black/20 p-2 rounded">
-          <label className="text-war-gray text-[10px] font-orbitron uppercase">Command Points</label>
-          
-          <div className="grid grid-cols-1 gap-2 mb-2">
-             <div className="flex flex-col gap-1.5">
-               <label className="flex items-center gap-2 text-[10px] text-gray-300">
-                  <input type="checkbox" checked={playerData.cpEarnedTurn1 || false} onChange={e => updateField('cpEarnedTurn1', e.target.checked)} className="accent-war-red h-3 w-3" />
-                  Turn 1 (+1)
-               </label>
-               <label className="flex items-center gap-2 text-[10px] text-gray-300">
-                  <input type="checkbox" checked={playerData.cpEarnedTurn2 || false} onChange={e => updateField('cpEarnedTurn2', e.target.checked)} className="accent-war-red h-3 w-3" />
-                  Turn 2 (+1)
-               </label>
-               <label className="flex items-center gap-2 text-[10px] text-war-red-dim hover:text-war-red cursor-pointer transition-colors">
-                  <input type="checkbox" checked={playerData.cpGainedTurn1 || false} onChange={e => updateField('cpGainedTurn1', e.target.checked)} className="accent-war-red h-3 w-3" />
-                  Gained
-               </label>
-               <label className="flex items-center gap-2 text-[10px] text-war-red-dim hover:text-war-red cursor-pointer transition-colors">
-                  <input type="checkbox" checked={playerData.cpGainedTurn2 || false} onChange={e => updateField('cpGainedTurn2', e.target.checked)} className="accent-war-red h-3 w-3" />
-                  Gained
-               </label>
-             </div>
-          </div>
+        <div className="text-xs font-mono tabular-nums text-slate-400 flex items-center gap-2.5 bg-war-dark/70 px-3 py-1.5 rounded-lg border border-white/5">
+          <span>
+            P <strong className="text-white">{cappedPrimary}</strong>/{rules.primaryCap}
+          </span>
+          <span className="text-white/15">·</span>
+          <span>
+            S <strong className="text-white">{cappedSecondary}</strong>/{rules.secondaryCap}
+          </span>
+          {rules.supportsBattleReady && battleReady && (
+            <>
+              <span className="text-white/15">·</span>
+              <span className="text-emerald-400 font-semibold">+10</span>
+            </>
+          )}
+          <span className="text-white/15">·</span>
+          <span>
+            CP{' '}
+            <strong className={currentCp < 0 ? 'text-red-400' : 'text-emerald-400'}>
+              {currentCp}
+            </strong>
+          </span>
+        </div>
+      </div>
 
-          {armyData?.cpEarners && (
-             <div className="flex flex-col gap-2">
-                <span className="text-xs text-zinc-500 uppercase tracking-wider">Army Abilities (+CP):</span>
-                <div className="grid grid-cols-1 gap-1.5">
+      {/* Primary Mission Scoring */}
+      <div>
+        <ScoreControl
+          label={`Primary · ${primaryMission || 'No Mission Selected'}`}
+          value={playerData.primary}
+          rule={primaryRule}
+          onChange={val => updateField('primary', val)}
+        />
+      </div>
+
+      {/* Secondary Objectives */}
+      <div className="space-y-3 pt-2 border-t border-white/10">
+        {rules.roundSecondaryCap !== null && rawRoundSecondary > rules.roundSecondaryCap && (
+          <div className="text-xs font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+            Round secondary capped at {rules.roundSecondaryCap} VP (raw: {rawRoundSecondary} VP)
+          </div>
+        )}
+
+        {/* Secondary 1 */}
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-3">
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <Select
+                label="Secondary 1"
+                options={secondaryOptions}
+                placeholder="Select Secondary"
+                value={playerData.secondary1_name}
+                onChange={e => updateField('secondary1_name', e.target.value)}
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
+              <input
+                type="checkbox"
+                checked={playerData.secondary1_discarded || false}
+                onChange={e => {
+                  const isDiscarded = e.target.checked;
+                  const cpChange = isDiscarded ? 1 : -1;
+                  onChange({
+                    ...playerData,
+                    secondary1_discarded: isDiscarded,
+                    cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                  });
+                }}
+                className="accent-war-red h-4 w-4"
+              />
+              <span className="whitespace-nowrap">Discard</span>
+            </label>
+          </div>
+          {playerData.secondary1_name && (
+            <ScoreControl
+              label="Points Scored"
+              value={playerData.secondary1_pts}
+              rule={getSecondaryRule(playerData.secondary1_name)}
+              onChange={val => updateField('secondary1_pts', val)}
+            />
+          )}
+        </div>
+
+        {/* Secondary 2 */}
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-3">
+          <div className="flex items-end gap-2">
+            <div className="flex-1">
+              <Select
+                label="Secondary 2"
+                options={secondaryOptions}
+                placeholder="Select Secondary"
+                value={playerData.secondary2_name}
+                onChange={e => updateField('secondary2_name', e.target.value)}
+              />
+            </div>
+            <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
+              <input
+                type="checkbox"
+                checked={playerData.secondary2_discarded || false}
+                onChange={e => {
+                  const isDiscarded = e.target.checked;
+                  const cpChange = isDiscarded ? 1 : -1;
+                  onChange({
+                    ...playerData,
+                    secondary2_discarded: isDiscarded,
+                    cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                  });
+                }}
+                className="accent-war-red h-4 w-4"
+              />
+              <span className="whitespace-nowrap">Discard</span>
+            </label>
+          </div>
+          {playerData.secondary2_name && (
+            <ScoreControl
+              label="Points Scored"
+              value={playerData.secondary2_pts}
+              rule={getSecondaryRule(playerData.secondary2_name)}
+              onChange={val => updateField('secondary2_pts', val)}
+            />
+          )}
+        </div>
+
+        {/* Secondary 3 (Redraw) */}
+        {(playerData.secondary1_discarded || playerData.secondary2_discarded) && (
+          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3.5 space-y-3">
+            <Select
+              label="Secondary 3 (Redraw)"
+              options={secondaryOptions}
+              placeholder="Select Redrawn Secondary"
+              value={playerData.secondary3_name}
+              onChange={e => updateField('secondary3_name', e.target.value)}
+            />
+            {playerData.secondary3_name && (
+              <ScoreControl
+                label="Points Scored"
+                value={playerData.secondary3_pts}
+                rule={getSecondaryRule(playerData.secondary3_name)}
+                onChange={val => updateField('secondary3_pts', val)}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Challenger VP */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <label className="text-xs text-slate-400 font-medium">Challenger VP</label>
+          <input
+            type="number"
+            value={playerData.challenger}
+            onChange={e => updateField('challenger', parseInt(e.target.value) || 0)}
+            className="w-24 bg-war-surface border border-white/10 rounded-lg px-3 py-2 min-h-[40px] text-sm text-right font-mono tabular-nums text-white focus:border-war-red focus:outline-none"
+          />
+        </div>
+      </div>
+
+      {/* Collapsible Drawer 1: Command Points */}
+      <div className="border-t border-white/10 pt-3">
+        <button
+          type="button"
+          aria-expanded={isCpOpen}
+          onClick={() => setIsCpOpen(prev => !prev)}
+          className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-war-dark/70 hover:bg-war-surface border border-white/10 flex items-center justify-between gap-3 transition-colors"
+        >
+          <span className="text-sm font-medium text-slate-200">Command Points</span>
+          <span className="flex items-center gap-2.5 text-xs font-mono tabular-nums text-slate-400">
+            <span>+{roundCpEarned}</span>
+            <span aria-hidden="true">·</span>
+            <span>-{playerData.cpUsed}</span>
+            <span aria-hidden="true">·</span>
+            <span className={currentCp < 0 ? 'text-red-400 font-semibold' : 'text-emerald-400 font-semibold'}>
+              {currentCp} CP
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
+                isCpOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </span>
+        </button>
+
+        {isCpOpen && (
+          <div className="mt-3 space-y-4 px-1">
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { key: 'cpEarnedTurn1', label: 'Turn 1 (+1 CP)' },
+                { key: 'cpEarnedTurn2', label: 'Turn 2 (+1 CP)' },
+                { key: 'cpGainedTurn1', label: 'T1 Bonus (+1)' },
+                { key: 'cpGainedTurn2', label: 'T2 Bonus (+1)' }
+              ].map(item => {
+                const checked = !!(playerData as any)[item.key];
+                return (
+                  <label
+                    key={item.key}
+                    className={`flex items-center gap-2.5 px-3 min-h-[44px] rounded-lg border text-xs cursor-pointer transition-colors ${
+                      checked
+                        ? 'bg-war-red/15 border-war-red/50 text-white font-medium'
+                        : 'bg-war-dark/50 border-white/10 text-slate-300 hover:bg-white/5'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={e => updateField(item.key as keyof PlayerRoundData, e.target.checked)}
+                      className="accent-war-red h-4 w-4"
+                    />
+                    <span>{item.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {armyData?.cpEarners && armyData.cpEarners.length > 0 && (
+              <div className="space-y-2">
+                <span className="text-xs text-slate-400 block">Army Abilities</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {armyData.cpEarners.map((cp, idx) => {
                     const val = `${cp.cp}|${cp.name}`;
                     const isSelected = playerData.cpEarnedArmy.includes(val);
@@ -485,52 +614,93 @@ export const RoundInput: React.FC<RoundInputProps> = ({
                         key={idx}
                         type="button"
                         onClick={() => {
-                          const next = isSelected 
+                          const next = isSelected
                             ? playerData.cpEarnedArmy.filter(v => v !== val)
                             : [...playerData.cpEarnedArmy, val];
                           updateField('cpEarnedArmy', next);
                         }}
-                        className={`text-left px-3 py-2 rounded border text-[10px] font-bold uppercase transition-all flex justify-between items-center ${
-                          isSelected 
-                            ? 'bg-war-red/20 border-war-red text-white shadow-[0_0_10px_rgba(239,68,68,0.1)]' 
-                            : 'bg-zinc-900/40 border-zinc-800 text-zinc-500 hover:border-zinc-600'
+                        className={`text-left px-3 min-h-[44px] rounded-lg border text-xs font-medium transition-colors flex justify-between items-center gap-2 ${
+                          isSelected
+                            ? 'bg-war-red/15 border-war-red/50 text-white'
+                            : 'bg-war-dark/50 border-white/10 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        <span>{cp.name}</span>
-                        <span className={isSelected ? 'text-war-red' : 'text-zinc-700'}>+{cp.cp} CP</span>
+                        <span className="truncate">{cp.name}</span>
+                        <span className={`font-mono tabular-nums shrink-0 ${isSelected ? 'text-war-red' : 'text-slate-500'}`}>
+                          +{cp.cp} CP
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-             </div>
-          )}
+              </div>
+            )}
 
-          <Input 
-            label="Manual CP Used" 
-            type="number" 
-            value={playerData.cpUsed} 
-            onChange={e => updateField('cpUsed', parseInt(e.target.value) || 0)} 
-          />
+            <Input
+              label="Total CP Spent This Round"
+              type="number"
+              value={playerData.cpUsed}
+              onChange={e => updateField('cpUsed', parseInt(e.target.value) || 0)}
+            />
+          </div>
+        )}
+      </div>
 
-          <div className="flex flex-col gap-1 mt-2">
-            <span className="text-war-gray text-xs font-orbitron uppercase">Stratagems Used</span>
-            <div className="h-40 overflow-y-auto bg-zinc-800 border border-zinc-700 rounded p-2">
-              {availableStratagems.map((strat, idx) => {
-                 const isSelected = playerData.stratagems.includes(strat.name);
-                 return (
-                    <div 
-                      key={idx} 
-                      onClick={() => handleStratagemToggle(strat.name, strat.cost)}
-                      className={`cursor-pointer text-xs p-1 mb-1 rounded flex justify-between items-center ${isSelected ? 'bg-war-red text-white' : 'text-gray-400 hover:bg-zinc-700'}`}
-                    >
-                      <span>{strat.name}</span>
-                      <span className="font-bold opacity-70">{strat.cost}CP</span>
-                    </div>
-                 );
-              })}
+      {/* Collapsible Drawer 2: Stratagems Used */}
+      <div className="border-t border-white/10 pt-3">
+        <button
+          type="button"
+          aria-expanded={isStratagemsOpen}
+          onClick={() => setIsStratagemsOpen(prev => !prev)}
+          className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-war-dark/70 hover:bg-war-surface border border-white/10 flex items-center justify-between gap-3 transition-colors"
+        >
+          <span className="text-sm font-medium text-slate-200">Stratagems Used</span>
+          <span className="flex items-center gap-2 text-xs font-mono tabular-nums text-slate-400">
+            <span className={playerData.stratagems.length > 0 ? 'text-white font-semibold' : ''}>
+              {playerData.stratagems.length} selected
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
+                isStratagemsOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </span>
+        </button>
+
+        {isStratagemsOpen && (
+          <div className="mt-3 space-y-3 px-1">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={stratagemFilter}
+                onChange={e => setStratagemFilter(e.target.value)}
+                placeholder="Filter stratagems..."
+                className="w-full bg-war-dark border border-white/10 rounded-lg pl-9 pr-3 py-2 min-h-[40px] text-xs text-slate-200 placeholder:text-slate-500 focus:border-war-red focus:outline-none"
+              />
+            </div>
+
+            {filteredDetachmentStratagems.length > 0 && (
+              <div className="space-y-1.5">
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  Detachment · {detachmentName}
+                </span>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {filteredDetachmentStratagems.map(renderStratagemRow)}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-medium text-slate-400 block">
+                {edition === '11th' ? 'Core Stratagems (11th)' : 'Core Stratagems (10th)'}
+              </span>
+              <div className="grid grid-cols-1 gap-1.5">
+                {filteredCoreStratagems.map(renderStratagemRow)}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

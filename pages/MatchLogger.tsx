@@ -1,17 +1,28 @@
-
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ARMY_DATA, MISSIONS, PLAYERS } from '../constants';
-import { MatchState, INITIAL_PLAYER_ROUND } from '../types';
-import { submitMatchData } from '../services/sheetsService';
+import {
+  ARMY_DATA,
+  MISSIONS,
+  PLAYERS,
+  DETACHMENT_STRATAGEMS,
+  getPreferredEdition,
+  setPreferredEdition,
+  getEditionRules,
+  capRoundSecondary
+} from '../constants';
+import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData } from '../types';
+import { submitMatchData, isDemoMode } from '../services/sheetsService';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
+import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { RoundInput } from '../components/RoundInput';
 import { MatchGraphs } from '../components/MatchGraphs';
+import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { Settings, ArrowLeftRight, ChevronDown, BarChart3 } from 'lucide-react';
 
-const INITIAL_STATE: MatchState = {
+const buildInitialState = (edition?: Edition): MatchState => ({
+  edition: edition || getPreferredEdition(),
   points: 2000,
   primaryMission: '',
   player1: '',
@@ -20,68 +31,83 @@ const INITIAL_STATE: MatchState = {
   army2: '',
   detachmentP1: '',
   detachmentP2: '',
+  p1Role: 'Attacker',
+  p2Role: 'Defender',
+  p1BattleReady: false,
+  p2BattleReady: false,
   gameMode: 'Tournament',
   rounds: Array(5).fill(null).map((_, i) => ({
     roundNumber: i + 1,
     p1: { ...INITIAL_PLAYER_ROUND },
     p2: { ...INITIAL_PLAYER_ROUND }
   }))
-};
+});
 
 export const MatchLogger: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  
-  // Check for Tournament or Edit Init State
-  const incomingState = location.state as { editMatch?: any } & Partial<MatchState> | undefined;
 
+  const incomingState = location.state as ({ editMatch?: any } & Partial<MatchState>) | undefined;
+
+  const [globalEdition, setGlobalEdition] = useState<Edition>(() => getPreferredEdition());
   const [activeTab, setActiveTab] = useState<'setup' | 1 | 2 | 3 | 4 | 5>('setup');
+  const [activePlayerFocus, setActivePlayerFocus] = useState<'p1' | 'p2'>('p1');
+  const [showLiveCharts, setShowLiveCharts] = useState(false);
+  const [editionSwitchNotice, setEditionSwitchNotice] = useState<string | null>(null);
+
   const [matchData, setMatchData] = useState<MatchState>(() => {
-    // If we are in edit mode
     if (incomingState?.editMatch) {
       const m = incomingState.editMatch;
-      const rounds = m.rawRounds ? m.rawRounds.map((r: any) => ({
-        roundNumber: r.round,
-        p1: {
-          ...INITIAL_PLAYER_ROUND,
-          primary: Number(r.p1.primary) || 0,
-          secondary1_name: r.p1.secondary1Name || '',
-          secondary1_pts: Number(r.p1.secondary1Pts) || 0,
-          secondary1_discarded: !!r.p1.secondary1Discarded,
-          secondary2_name: r.p1.secondary2Name || '',
-          secondary2_pts: Number(r.p1.secondary2Pts) || 0,
-          secondary2_discarded: !!r.p1.secondary2Discarded,
-          secondary3_name: r.p1.secondary3Name || '',
-          secondary3_pts: Number(r.p1.secondary3Pts) || 0,
-          challenger: Number(r.p1.challenger) || 0,
-          cpUsed: Number(r.p1.cpUsed) || 0,
-          cpEarnedArmy: [String(r.p1.cpEarned || 0)] // Put total into army CP since we don't have granular breakdown
-        },
-        p2: {
-          ...INITIAL_PLAYER_ROUND,
-          primary: Number(r.p2.primary) || 0,
-          secondary1_name: r.p2.secondary1Name || '',
-          secondary1_pts: Number(r.p2.secondary1Pts) || 0,
-          secondary1_discarded: !!r.p2.secondary1Discarded,
-          secondary2_name: r.p2.secondary2Name || '',
-          secondary2_pts: Number(r.p2.secondary2Pts) || 0,
-          secondary2_discarded: !!r.p2.secondary2Discarded,
-          secondary3_name: r.p2.secondary3Name || '',
-          secondary3_pts: Number(r.p2.secondary3Pts) || 0,
-          challenger: Number(r.p2.challenger) || 0,
-          cpUsed: Number(r.p2.cpUsed) || 0,
-          cpEarnedArmy: [String(r.p2.cpEarned || 0)]
-        }
-      })) : INITIAL_STATE.rounds;
+      const base = buildInitialState(m.edition || '10th');
+      const rounds = m.rawRounds
+        ? m.rawRounds.map((r: any) => ({
+            roundNumber: r.round,
+            p1: {
+              ...INITIAL_PLAYER_ROUND,
+              primary: Number(r.p1.primary) || 0,
+              secondary1_name: r.p1.secondary1Name || '',
+              secondary1_pts: Number(r.p1.secondary1Pts) || 0,
+              secondary1_discarded: !!r.p1.secondary1Discarded,
+              secondary2_name: r.p1.secondary2Name || '',
+              secondary2_pts: Number(r.p1.secondary2Pts) || 0,
+              secondary2_discarded: !!r.p1.secondary2Discarded,
+              secondary3_name: r.p1.secondary3Name || '',
+              secondary3_pts: Number(r.p1.secondary3Pts) || 0,
+              challenger: Number(r.p1.challenger) || 0,
+              cpUsed: Number(r.p1.cpUsed) || 0,
+              cpEarnedArmy: [String(r.p1.cpEarned || 0)]
+            },
+            p2: {
+              ...INITIAL_PLAYER_ROUND,
+              primary: Number(r.p2.primary) || 0,
+              secondary1_name: r.p2.secondary1Name || '',
+              secondary1_pts: Number(r.p2.secondary1Pts) || 0,
+              secondary1_discarded: !!r.p2.secondary1Discarded,
+              secondary2_name: r.p2.secondary2Name || '',
+              secondary2_pts: Number(r.p2.secondary2Pts) || 0,
+              secondary2_discarded: !!r.p2.secondary2Discarded,
+              secondary3_name: r.p2.secondary3Name || '',
+              secondary3_pts: Number(r.p2.secondary3Pts) || 0,
+              challenger: Number(r.p2.challenger) || 0,
+              cpUsed: Number(r.p2.cpUsed) || 0,
+              cpEarnedArmy: [String(r.p2.cpEarned || 0)]
+            }
+          }))
+        : base.rounds;
 
       return {
-        ...INITIAL_STATE,
+        ...base,
+        edition: m.edition || '10th',
         player1: m.player1,
         player2: m.player2,
         army1: m.army1,
         army2: m.army2,
         detachmentP1: m.detachment1 || '',
         detachmentP2: m.detachment2 || '',
+        p1Role: m.p1Role || 'Attacker',
+        p2Role: m.p2Role || 'Defender',
+        p1BattleReady: !!m.p1BattleReady,
+        p2BattleReady: !!m.p2BattleReady,
         points: m.points || 2000,
         primaryMission: m.mission || '',
         gameMode: m.gameMode || 'Tournament',
@@ -89,29 +115,154 @@ export const MatchLogger: React.FC = () => {
         bracketMatchId: m.bracketMatchId,
         roundIndex: m.roundIndex,
         bracketType: m.bracketType,
-        rounds: rounds
+        rounds
       };
     }
 
-    // If we have tournament state passed in, use it immediately
     if (incomingState) {
-        return { ...INITIAL_STATE, ...incomingState };
+      const base = buildInitialState(incomingState.edition || getPreferredEdition());
+      return { ...base, ...incomingState };
     }
 
     const saved = localStorage.getItem('battleforge_match_v1');
-    return saved ? JSON.parse(saved) : INITIAL_STATE;
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      const base = buildInitialState(parsed.edition || '10th');
+      return {
+        ...base,
+        ...parsed,
+        edition: parsed.edition || '10th',
+        p1Role: parsed.p1Role || 'Attacker',
+        p2Role: parsed.p2Role || 'Defender'
+      };
+    }
+    return buildInitialState(getPreferredEdition());
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Auto-save (Skip if in specialty mode to avoid overwriting standard local save)
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [, setReRenderTrigger] = useState(0);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+
   useEffect(() => {
     if (!incomingState) {
-       localStorage.setItem('battleforge_match_v1', JSON.stringify(matchData));
+      localStorage.setItem('battleforge_match_v1', JSON.stringify(matchData));
     }
   }, [matchData, incomingState]);
 
+  const hasRoundActivity = useMemo(() => {
+    return matchData.rounds.some(r => {
+      const checkPlayer = (p: PlayerRoundData) =>
+        p.primary > 0 ||
+        !!p.secondary1_name ||
+        !!p.secondary2_name ||
+        !!p.secondary3_name ||
+        p.secondary1_pts > 0 ||
+        p.secondary2_pts > 0 ||
+        p.secondary3_pts > 0 ||
+        p.challenger > 0 ||
+        p.cpUsed > 0 ||
+        p.stratagems.length > 0;
+      return checkPlayer(r.p1) || checkPlayer(r.p2);
+    });
+  }, [matchData.rounds]);
+
   const updateSetup = (field: keyof MatchState, value: any) => {
     setMatchData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const applyMatchEdition = (nextEdition: Edition) => {
+    if (matchData.edition === nextEdition) return;
+
+    const targetRules = getEditionRules(nextEdition);
+    const prevRules = getEditionRules(matchData.edition);
+    const validSecondaries = new Set(targetRules.secondaries);
+    const validCoreNames = new Set(targetRules.coreStratagems.map(s => s.name));
+    const prevCoreCostMap = new Map(prevRules.coreStratagems.map(s => [s.name, s.cost]));
+
+    let clearedItemsCount = 0;
+
+    const sanitizePlayer = (p: PlayerRoundData, detachmentName: string): PlayerRoundData => {
+      const detachmentNames = new Set((DETACHMENT_STRATAGEMS[detachmentName] || []).map(s => s.name));
+      const next = { ...p };
+
+      if (next.secondary1_name && !validSecondaries.has(next.secondary1_name)) {
+        next.secondary1_name = '';
+        next.secondary1_pts = 0;
+        clearedItemsCount++;
+      }
+      if (next.secondary2_name && !validSecondaries.has(next.secondary2_name)) {
+        next.secondary2_name = '';
+        next.secondary2_pts = 0;
+        clearedItemsCount++;
+      }
+      if (next.secondary3_name && !validSecondaries.has(next.secondary3_name)) {
+        next.secondary3_name = '';
+        next.secondary3_pts = 0;
+        clearedItemsCount++;
+      }
+
+      if (next.stratagems.length > 0) {
+        let refundedCp = 0;
+        const keptStrats: string[] = [];
+        next.stratagems.forEach(sName => {
+          if (validCoreNames.has(sName) || detachmentNames.has(sName)) {
+            keptStrats.push(sName);
+          } else {
+            clearedItemsCount++;
+            refundedCp += prevCoreCostMap.get(sName) || 1;
+          }
+        });
+        next.stratagems = keptStrats;
+        next.cpUsed = Math.max(0, next.cpUsed - refundedCp);
+      }
+
+      return next;
+    };
+
+    setMatchData(prev => ({
+      ...prev,
+      edition: nextEdition,
+      rounds: prev.rounds.map(r => ({
+        ...r,
+        p1: sanitizePlayer(r.p1, prev.detachmentP1),
+        p2: sanitizePlayer(r.p2, prev.detachmentP2)
+      }))
+    }));
+
+    if (clearedItemsCount > 0) {
+      setEditionSwitchNotice(
+        `Switched match to ${nextEdition} Edition and cleared ${clearedItemsCount} edition-specific card/stratagem selection${clearedItemsCount > 1 ? 's' : ''}.`
+      );
+    } else {
+      setEditionSwitchNotice(null);
+    }
+  };
+
+  const handleHeaderEditionChange = (nextEdition: Edition) => {
+    setPreferredEdition(nextEdition);
+    setGlobalEdition(nextEdition);
+    if (!hasRoundActivity) {
+      applyMatchEdition(nextEdition);
+    }
+  };
+
+  const handleSwapRoles = () => {
+    setMatchData(prev => {
+      const currentP1: PlayerRole = prev.p1Role || 'Attacker';
+      const nextP1: PlayerRole = currentP1 === 'Attacker' ? 'Defender' : 'Attacker';
+      const nextP2: PlayerRole = nextP1 === 'Attacker' ? 'Defender' : 'Attacker';
+      return { ...prev, p1Role: nextP1, p2Role: nextP2 };
+    });
+  };
+
+  const handleRoleSelect = (player: 'p1' | 'p2', role: PlayerRole) => {
+    const opposite: PlayerRole = role === 'Attacker' ? 'Defender' : 'Attacker';
+    setMatchData(prev => ({
+      ...prev,
+      p1Role: player === 'p1' ? role : opposite,
+      p2Role: player === 'p2' ? role : opposite
+    }));
   };
 
   const updateRound = (roundIdx: number, player: 'p1' | 'p2', data: any) => {
@@ -122,43 +273,80 @@ export const MatchLogger: React.FC = () => {
     });
   };
 
-  // Helper to calculate CP at the START of a round based on previous rounds
   const getStartCpForRound = (roundNum: number, player: 'p1' | 'p2'): number => {
-    let cp = 0; 
-    for(let i=0; i < roundNum - 1; i++) {
-       const r = matchData.rounds[i][player];
-       const earned = (r.cpEarnedTurn1 ? 1 : 0) + 
-                      (r.cpEarnedTurn2 ? 1 : 0) + 
-                      (r.cpGainedTurn1 ? 1 : 0) + 
-                      (r.cpGainedTurn2 ? 1 : 0) + 
-                      r.cpEarnedArmy.reduce((acc, val) => acc + Number(val), 0);
-       cp += (earned - r.cpUsed);
+    let cp = 0;
+    for (let i = 0; i < roundNum - 1; i++) {
+      const r = matchData.rounds[i][player];
+      const earned =
+        (r.cpEarnedTurn1 ? 1 : 0) +
+        (r.cpEarnedTurn2 ? 1 : 0) +
+        (r.cpGainedTurn1 ? 1 : 0) +
+        (r.cpGainedTurn2 ? 1 : 0) +
+        r.cpEarnedArmy.reduce((acc, val) => acc + Number(val), 0);
+      cp += earned - r.cpUsed;
     }
     return Math.max(0, cp);
   };
 
-  // Helper to calculate cumulative SCORES (Primary/Secondary) from PREVIOUS rounds
+  const getRoundCpBalance = (roundNum: number, player: 'p1' | 'p2'): number => {
+    const start = getStartCpForRound(roundNum, player);
+    const r = matchData.rounds[roundNum - 1][player];
+    const earned =
+      (r.cpEarnedTurn1 ? 1 : 0) +
+      (r.cpEarnedTurn2 ? 1 : 0) +
+      (r.cpGainedTurn1 ? 1 : 0) +
+      (r.cpGainedTurn2 ? 1 : 0) +
+      r.cpEarnedArmy.reduce((acc, val) => acc + Number(val), 0);
+    return start + earned - r.cpUsed;
+  };
+
   const getPriorScores = (roundNum: number, player: 'p1' | 'p2') => {
     let primary = 0;
     let secondary = 0;
     const scoredSecondaries = new Set<string>();
-    
-    for(let i=0; i < roundNum - 1; i++) {
-       const r = matchData.rounds[i][player];
-       primary += r.primary;
-       secondary += (r.secondary1_pts + r.secondary2_pts + (r.secondary3_pts || 0));
-       
-       if (r.secondary1_name && (r.secondary1_pts > 0 || r.secondary1_discarded)) scoredSecondaries.add(r.secondary1_name);
-       if (r.secondary2_name && (r.secondary2_pts > 0 || r.secondary2_discarded)) scoredSecondaries.add(r.secondary2_name);
-       if (r.secondary3_name && (r.secondary3_pts > 0)) scoredSecondaries.add(r.secondary3_name);
+
+    for (let i = 0; i < roundNum - 1; i++) {
+      const r = matchData.rounds[i][player];
+      primary += r.primary;
+      const rawRoundSec = r.secondary1_pts + r.secondary2_pts + (r.secondary3_pts || 0);
+      secondary += capRoundSecondary(rawRoundSec, matchData.edition);
+
+      if (r.secondary1_name && (r.secondary1_pts > 0 || r.secondary1_discarded)) scoredSecondaries.add(r.secondary1_name);
+      if (r.secondary2_name && (r.secondary2_pts > 0 || r.secondary2_discarded)) scoredSecondaries.add(r.secondary2_name);
+      if (r.secondary3_name && r.secondary3_pts > 0) scoredSecondaries.add(r.secondary3_name);
     }
     return { primary, secondary, scoredSecondaries: Array.from(scoredSecondaries) };
   };
 
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const activeRules = getEditionRules(matchData.edition);
+
+  const liveTotals = useMemo(() => {
+    let p1Prim = 0, p1Sec = 0, p1Chal = 0;
+    let p2Prim = 0, p2Sec = 0, p2Chal = 0;
+
+    matchData.rounds.forEach(r => {
+      p1Prim += r.p1.primary;
+      p1Sec += capRoundSecondary(r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0), matchData.edition);
+      p1Chal += r.p1.challenger;
+
+      p2Prim += r.p2.primary;
+      p2Sec += capRoundSecondary(r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0), matchData.edition);
+      p2Chal += r.p2.challenger;
+    });
+
+    const p1Br = activeRules.supportsBattleReady && matchData.p1BattleReady ? 10 : 0;
+    const p2Br = activeRules.supportsBattleReady && matchData.p2BattleReady ? 10 : 0;
+
+    return {
+      p1: Math.min(activeRules.primaryCap, p1Prim) + Math.min(activeRules.secondaryCap, p1Sec) + p1Chal + p1Br,
+      p2: Math.min(activeRules.primaryCap, p2Prim) + Math.min(activeRules.secondaryCap, p2Sec) + p2Chal + p2Br
+    };
+  }, [matchData, activeRules]);
 
   const handleClear = () => {
-    setMatchData(INITIAL_STATE);
+    const fresh = buildInitialState(globalEdition);
+    setMatchData(fresh);
+    setEditionSwitchNotice(null);
     localStorage.removeItem('battleforge_match_v1');
     setActiveTab('setup');
     if (incomingState) {
@@ -169,7 +357,7 @@ export const MatchLogger: React.FC = () => {
 
   const handleSubmit = async () => {
     if (!matchData.player1 || !matchData.player2) {
-      alert("Please define players in setup.");
+      alert('Please define players in setup.');
       setActiveTab('setup');
       return;
     }
@@ -177,45 +365,31 @@ export const MatchLogger: React.FC = () => {
     setIsSubmitting(true);
     try {
       await submitMatchData(matchData);
-      
-      // Calculate winner for tournament return
-      let p1Prim = 0, p1Sec = 0, p1Chal = 0;
-      let p2Prim = 0, p2Sec = 0, p2Chal = 0;
-      
-      matchData.rounds.forEach(r => {
-        p1Prim += r.p1.primary;
-        p1Sec += (r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0));
-        p1Chal += r.p1.challenger;
 
-        p2Prim += r.p2.primary;
-        p2Sec += (r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0));
-        p2Chal += r.p2.challenger;
-      });
+      const winner =
+        liveTotals.p1 > liveTotals.p2
+          ? matchData.player1
+          : liveTotals.p2 > liveTotals.p1
+            ? matchData.player2
+            : null;
 
-      const p1Score = Math.min(50, p1Prim) + Math.min(40, p1Sec) + p1Chal;
-      const p2Score = Math.min(50, p2Prim) + Math.min(40, p2Sec) + p2Chal;
+      alert('Match submitted successfully!' + (incomingState?.editMatch ? ' Note: Edits result in a new entry in the records.' : ''));
 
-      const winner = p1Score > p2Score ? matchData.player1 : (p2Score > p1Score ? matchData.player2 : null);
-
-      alert("Match submitted successfully!" + (incomingState?.editMatch ? " Note: Edits result in a new entry in the records." : ""));
-      
       if (incomingState?.tournamentId) {
-        // Return to Tournament Hub with result
-        navigate('/tournament', { 
-            state: { 
-                completedMatchId: matchData.bracketMatchId, 
-                winner: winner 
-            } 
+        navigate('/tournament', {
+          state: {
+            completedMatchId: matchData.bracketMatchId,
+            winner
+          }
         });
       } else {
-        setMatchData(INITIAL_STATE);
+        setMatchData(buildInitialState(globalEdition));
         localStorage.removeItem('battleforge_match_v1');
         setActiveTab('setup');
         navigate('/history');
       }
-
     } catch (e) {
-      alert("Failed to submit. Check internet connection.");
+      alert('Failed to submit. Check internet connection.');
     } finally {
       setIsSubmitting(false);
     }
@@ -229,178 +403,497 @@ export const MatchLogger: React.FC = () => {
     return (ARMY_DATA[armyName]?.detachments || []).map(d => ({ label: d, value: d }));
   };
 
-  // Pre-calculate prior scores for current round
   const activeRoundNum = typeof activeTab === 'number' ? activeTab : 1;
   const p1Prior = getPriorScores(activeRoundNum, 'p1');
   const p2Prior = getPriorScores(activeRoundNum, 'p2');
 
   const isTournamentMode = !!matchData.tournamentId;
   const isEditMode = !!incomingState?.editMatch;
+  const p1Role: PlayerRole = matchData.p1Role || 'Attacker';
+  const p2Role: PlayerRole = matchData.p2Role || 'Defender';
 
   return (
-    <div className="min-h-screen bg-black overflow-x-hidden">
-      <div className="min-h-screen pb-20 scale-90 origin-top-left transform-gpu w-[111.11vw]">
-      <header className="bg-war-panel border-b border-zinc-700 p-1.5 sticky top-0 z-50 shadow-lg">
-        <div className="w-full px-2 flex justify-between items-center">
-          <div className="flex flex-col shrink-0">
-            <h1 className="text-base font-orbitron font-bold text-war-red tracking-tight leading-none">
-              BATTLE<span className="text-white">FORGE</span>
+    <div className="min-h-screen bg-war-dark text-slate-100 pb-20">
+      {/* Compact Sticky Top Bar */}
+      <header className="sticky top-0 z-40 h-14 bg-war-dark/90 backdrop-blur-md border-b border-white/10">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap">
+              Battle<span className="text-war-red">Forge</span>
             </h1>
-            <div className="flex gap-2 items-center">
-              {isTournamentMode && <span className="text-[9px] text-green-400 font-mono">TOURNAMENT</span>}
-              {isEditMode && <span className="text-[9px] text-amber-500 font-mono italic">EDIT</span>}
-            </div>
+            <span className="hidden sm:inline text-xs font-mono text-slate-400 whitespace-nowrap">
+              · {isDemoMode() ? 'Demo' : 'Sheets'}
+              {isTournamentMode ? ' · Tournament' : ''}
+              {isEditMode ? ' · Edit' : ''}
+            </span>
           </div>
-          <div className="flex gap-1 items-center">
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <EditionSwitch value={globalEdition} onChange={handleHeaderEditionChange} compact />
             {showResetConfirm ? (
-              <div className="flex gap-1 items-center animate-fade-in">
-                <span className="text-[8px] text-war-red font-bold uppercase whitespace-nowrap">Sure?</span>
-                <Button variant="danger" className="text-[8px] h-7 px-2 min-w-0" onClick={handleClear}>
-                   YES
-                </Button>
-                <Button variant="secondary" className="text-[8px] h-7 px-2 min-w-0" onClick={() => setShowResetConfirm(false)}>
-                   NO
-                </Button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  className="px-2.5 py-1 min-h-[32px] rounded-md bg-war-red text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Confirm Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(false)}
+                  className="px-2 py-1 min-h-[32px] rounded-md bg-war-surface text-slate-300 text-xs font-medium whitespace-nowrap"
+                >
+                  Cancel
+                </button>
               </div>
             ) : (
               <>
-                {!isTournamentMode && <Button variant="secondary" className="text-[8px] h-7 px-1.5 min-w-0" onClick={() => navigate('/history')}>
-                   STATS
-                </Button>}
-                 <Button variant="secondary" className="text-[8px] h-7 px-1.5 min-w-0" onClick={() => navigate('/tournament')}>
-                   BRACKETS
-                </Button>
-                <Button variant="danger" className="text-[8px] h-7 px-1.5 min-w-0" onClick={() => setShowResetConfirm(true)}>
-                   RESET
-                </Button>
+                {!isTournamentMode && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/history')}
+                    className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                  >
+                    Stats
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate('/tournament')}
+                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                >
+                  Brackets
+                </button>
+                <button
+                  type="button"
+                  aria-label="Sync & Storage Settings"
+                  onClick={() => setIsSettingsOpen(true)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors whitespace-nowrap"
+                >
+                  Reset
+                </button>
               </>
             )}
           </div>
         </div>
       </header>
 
-      <main className="w-full p-2">
-        
-        {(matchData.player1 && matchData.player2) && (
-          <MatchGraphs matchData={matchData} />
+      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+        {/* Collapsed Live Match VP Charts Toggle */}
+        {matchData.player1 && matchData.player2 && (
+          <div>
+            <button
+              type="button"
+              aria-expanded={showLiveCharts}
+              onClick={() => setShowLiveCharts(prev => !prev)}
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-war-panel border border-white/10 hover:border-white/20 flex items-center justify-between gap-3 transition-colors"
+            >
+              <span className="flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-300">
+                <BarChart3 className="w-4 h-4 text-war-red shrink-0" />
+                <span>Live Score Charts</span>
+              </span>
+              <span className="flex items-center gap-2 text-xs font-mono tabular-nums text-slate-400">
+                <span className="text-white font-semibold">
+                  {liveTotals.p1} – {liveTotals.p2}
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-150 ${
+                    showLiveCharts ? 'rotate-180' : ''
+                  }`}
+                />
+              </span>
+            </button>
+            {showLiveCharts && <MatchGraphs matchData={matchData} />}
+          </div>
         )}
 
+        {/* SETUP VIEW */}
         {activeTab === 'setup' && (
-          <div className="animate-fade-in space-y-6">
-             <div className="bg-war-panel p-3 rounded-lg border border-zinc-700 shadow-xl">
-                <h2 className="text-lg font-orbitron mb-4 border-b border-zinc-700 pb-2">Match Setup</h2>
-                
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                   <Input label="Points Limit" type="number" value={matchData.points} onChange={e => updateSetup('points', parseInt(e.target.value))} className="text-xs" />
-                   <Select label="Primary Mission" options={missionOptions} value={matchData.primaryMission} onChange={e => updateSetup('primaryMission', e.target.value)} placeholder="Select Mission" className="text-xs" />
-                   <Select 
-                     label="Game Mode" 
-                     options={[
-                       { label: 'Tournament', value: 'Tournament' },
-                       { label: 'Colosseum', value: 'Colosseum' }
-                     ]} 
-                     value={matchData.gameMode} 
-                     onChange={e => updateSetup('gameMode', e.target.value)} 
-                     className="text-xs"
-                   />
+          <div className="space-y-4">
+            <div className="bg-war-panel rounded-xl border border-white/10 p-4 sm:p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/10">
+                <div>
+                  <h2 className="font-display text-2xl font-bold tracking-wide text-white">
+                    Match Setup
+                  </h2>
+                  <p className="text-xs font-mono tabular-nums text-slate-400 mt-0.5">
+                    {activeRules.label} · Max {activeRules.primaryCap} Primary / {activeRules.secondaryCap} Secondary
+                    {activeRules.roundSecondaryCap ? ` (${activeRules.roundSecondaryCap}/rnd)` : ''}
+                    {activeRules.supportsBattleReady ? ' · +10 Battle Ready' : ''}
+                  </p>
+                </div>
+                <EditionSwitch
+                  label="Match Edition"
+                  value={matchData.edition}
+                  onChange={(ed: Edition) => applyMatchEdition(ed)}
+                />
+              </div>
+
+              {editionSwitchNotice && (
+                <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex justify-between items-center gap-3">
+                  <span>{editionSwitchNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setEditionSwitchNotice(null)}
+                    className="text-xs font-semibold text-amber-300 hover:text-white whitespace-nowrap px-2 py-1"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Input
+                  label="Points Limit"
+                  type="number"
+                  value={matchData.points}
+                  onChange={e => updateSetup('points', parseInt(e.target.value) || 0)}
+                />
+                <Select
+                  label="Primary Mission"
+                  options={missionOptions}
+                  value={matchData.primaryMission}
+                  onChange={e => updateSetup('primaryMission', e.target.value)}
+                  placeholder="Select Mission"
+                />
+                <Select
+                  label="Game Mode"
+                  options={[
+                    { label: 'Tournament', value: 'Tournament' },
+                    { label: 'Colosseum', value: 'Colosseum' }
+                  ]}
+                  value={matchData.gameMode}
+                  onChange={e => updateSetup('gameMode', e.target.value)}
+                />
+              </div>
+
+              <div className="border-t border-white/10 pt-5 space-y-3">
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <span className="text-xs font-medium text-slate-400">
+                    Players &amp; {matchData.edition === '11th' ? 'Attacker / Defender Decks' : 'Sides'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSwapRoles}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] rounded-lg border border-white/10 bg-war-surface hover:border-war-red/60 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-war-red" />
+                    Swap Attacker / Defender
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                   <div className="space-y-3 p-2 border border-zinc-800 rounded bg-zinc-900/50">
-                      <h3 className="text-war-red font-bold font-orbitron text-[10px] uppercase">Attacker</h3>
-                      {isTournamentMode ? (
-                        <div className="text-white font-bold text-sm border-b border-zinc-700 pb-1">{matchData.player1}</div>
-                      ) : (
-                        <Select label="Name" options={playerOptions} value={matchData.player1} onChange={e => updateSetup('player1', e.target.value)} placeholder="Player" />
-                      )}
-                      <Select label="Faction" options={armyOptions} value={matchData.army1} onChange={e => updateSetup('army1', e.target.value)} placeholder="Faction" />
-                      <Select label="Detachment" options={getDetachments(matchData.army1)} value={matchData.detachmentP1} onChange={e => updateSetup('detachmentP1', e.target.value)} placeholder="Detachment" disabled={!matchData.army1} />
-                   </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Player 1 Setup */}
+                  <div className="space-y-3.5 p-4 rounded-xl bg-war-dark/60 border border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-lg font-semibold text-white">Player 1</span>
+                      <div className="inline-flex bg-war-panel p-0.5 rounded-lg border border-white/10">
+                        {(['Attacker', 'Defender'] as PlayerRole[]).map(role => (
+                          <button
+                            key={role}
+                            type="button"
+                            onClick={() => handleRoleSelect('p1', role)}
+                            className={`px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                              p1Role === role
+                                ? role === 'Attacker'
+                                  ? 'bg-war-red text-white'
+                                  : 'bg-blue-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {role}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {isTournamentMode ? (
+                      <div className="text-white font-semibold text-base border-b border-white/10 pb-2">
+                        {matchData.player1}
+                      </div>
+                    ) : (
+                      <Select
+                        label="Player"
+                        options={playerOptions}
+                        value={matchData.player1}
+                        onChange={e => updateSetup('player1', e.target.value)}
+                        placeholder="Select Player"
+                      />
+                    )}
+                    <Select
+                      label="Faction"
+                      options={armyOptions}
+                      value={matchData.army1}
+                      onChange={e => updateSetup('army1', e.target.value)}
+                      placeholder="Select Faction"
+                    />
+                    <Select
+                      label="Detachment"
+                      options={getDetachments(matchData.army1)}
+                      value={matchData.detachmentP1}
+                      onChange={e => updateSetup('detachmentP1', e.target.value)}
+                      placeholder="Select Detachment"
+                      disabled={!matchData.army1}
+                    />
+                    {activeRules.supportsBattleReady && (
+                      <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 cursor-pointer min-h-[44px]">
+                        <span className="text-xs font-medium text-slate-300">Battle Ready (+10 VP)</span>
+                        <input
+                          type="checkbox"
+                          checked={!!matchData.p1BattleReady}
+                          onChange={e => updateSetup('p1BattleReady', e.target.checked)}
+                          className="accent-war-red h-4 w-4"
+                        />
+                      </label>
+                    )}
+                  </div>
 
-                   <div className="space-y-3 p-2 border border-zinc-800 rounded bg-zinc-900/50">
-                      <h3 className="text-blue-500 font-bold font-orbitron text-[10px] uppercase">Defender</h3>
-                      {isTournamentMode ? (
-                        <div className="text-white font-bold text-sm border-b border-zinc-700 pb-1">{matchData.player2}</div>
-                      ) : (
-                        <Select label="Name" options={playerOptions} value={matchData.player2} onChange={e => updateSetup('player2', e.target.value)} placeholder="Player" />
-                      )}
-                      <Select label="Faction" options={armyOptions} value={matchData.army2} onChange={e => updateSetup('army2', e.target.value)} placeholder="Faction" />
-                      <Select label="Detachment" options={getDetachments(matchData.army2)} value={matchData.detachmentP2} onChange={e => updateSetup('detachmentP2', e.target.value)} placeholder="Detachment" disabled={!matchData.army2} />
-                   </div>
+                  {/* Player 2 Setup */}
+                  <div className="space-y-3.5 p-4 rounded-xl bg-war-dark/60 border border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-lg font-semibold text-white">Player 2</span>
+                      <div className="inline-flex bg-war-panel p-0.5 rounded-lg border border-white/10">
+                        {(['Attacker', 'Defender'] as PlayerRole[]).map(role => (
+                          <button
+                            key={role}
+                            type="button"
+                            onClick={() => handleRoleSelect('p2', role)}
+                            className={`px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                              p2Role === role
+                                ? role === 'Attacker'
+                                  ? 'bg-war-red text-white'
+                                  : 'bg-blue-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {role}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {isTournamentMode ? (
+                      <div className="text-white font-semibold text-base border-b border-white/10 pb-2">
+                        {matchData.player2}
+                      </div>
+                    ) : (
+                      <Select
+                        label="Player"
+                        options={playerOptions}
+                        value={matchData.player2}
+                        onChange={e => updateSetup('player2', e.target.value)}
+                        placeholder="Select Player"
+                      />
+                    )}
+                    <Select
+                      label="Faction"
+                      options={armyOptions}
+                      value={matchData.army2}
+                      onChange={e => updateSetup('army2', e.target.value)}
+                      placeholder="Select Faction"
+                    />
+                    <Select
+                      label="Detachment"
+                      options={getDetachments(matchData.army2)}
+                      value={matchData.detachmentP2}
+                      onChange={e => updateSetup('detachmentP2', e.target.value)}
+                      placeholder="Select Detachment"
+                      disabled={!matchData.army2}
+                    />
+                    {activeRules.supportsBattleReady && (
+                      <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 cursor-pointer min-h-[44px]">
+                        <span className="text-xs font-medium text-slate-300">Battle Ready (+10 VP)</span>
+                        <input
+                          type="checkbox"
+                          checked={!!matchData.p2BattleReady}
+                          onChange={e => updateSetup('p2BattleReady', e.target.checked)}
+                          className="accent-blue-500 h-4 w-4"
+                        />
+                      </label>
+                    )}
+                  </div>
                 </div>
-             </div>
-             
-             <div className="flex justify-end">
-               <Button onClick={() => setActiveTab(1)}>Start Round 1 &rarr;</Button>
-             </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button onClick={() => setActiveTab(1)} className="w-full sm:w-auto min-h-[48px]">
+                Start Round 1 &rarr;
+              </Button>
+            </div>
           </div>
         )}
 
+        {/* ROUND VIEW */}
         {typeof activeTab === 'number' && (
-          <div className="animate-fade-in space-y-4">
-            <h2 className="text-xl font-orbitron text-center mb-4">Round {activeTab}</h2>
-            
-            <div className="grid grid-cols-2 gap-3">
-              <RoundInput 
-                playerName={matchData.player1}
-                playerData={matchData.rounds[activeTab - 1].p1}
-                armyData={ARMY_DATA[matchData.army1]}
-                detachmentName={matchData.detachmentP1}
-                roundNumber={activeTab}
-                primaryMission={matchData.primaryMission}
-                onChange={(d) => updateRound(activeTab - 1 as number, 'p1', d)}
-                startingCp={getStartCpForRound(activeTab, 'p1')}
-                priorPrimary={p1Prior.primary}
-                priorSecondary={p1Prior.secondary}
-                scoredSecondaries={p1Prior.scoredSecondaries}
-              />
-              
-              <RoundInput 
-                isPlayer2
-                playerName={matchData.player2}
-                playerData={matchData.rounds[activeTab - 1].p2}
-                armyData={ARMY_DATA[matchData.army2]}
-                detachmentName={matchData.detachmentP2}
-                roundNumber={activeTab}
-                primaryMission={matchData.primaryMission}
-                onChange={(d) => updateRound(activeTab - 1 as number, 'p2', d)}
-                startingCp={getStartCpForRound(activeTab, 'p2')}
-                priorPrimary={p2Prior.primary}
-                priorSecondary={p2Prior.secondary}
-                scoredSecondaries={p2Prior.scoredSecondaries}
-              />
+          <div className="space-y-4">
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <h2 className="font-display text-2xl font-bold tracking-wide text-white">
+                Round {activeTab}
+              </h2>
+              <span className="text-xs font-mono text-slate-400 truncate">
+                {matchData.edition} Edition{matchData.primaryMission ? ` · ${matchData.primaryMission}` : ''}
+              </span>
             </div>
 
+            {/* Phone-First P1 / P2 Scoreboard Switcher (< lg) */}
+            <div className="grid grid-cols-2 gap-2 lg:hidden">
+              {[
+                {
+                  id: 'p1' as const,
+                  name: matchData.player1 || 'Player 1',
+                  role: p1Role,
+                  score: liveTotals.p1,
+                  cp: getRoundCpBalance(activeTab, 'p1')
+                },
+                {
+                  id: 'p2' as const,
+                  name: matchData.player2 || 'Player 2',
+                  role: p2Role,
+                  score: liveTotals.p2,
+                  cp: getRoundCpBalance(activeTab, 'p2')
+                }
+              ].map(card => {
+                const isSelected = activePlayerFocus === card.id;
+                const isAtk = card.role === 'Attacker';
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => setActivePlayerFocus(card.id)}
+                    className={`p-3 rounded-xl border text-left transition-colors min-h-[68px] ${
+                      isSelected
+                        ? isAtk
+                          ? 'bg-war-panel border-war-red/60'
+                          : 'bg-war-panel border-blue-500/60'
+                        : 'bg-war-panel/40 border-white/10 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-semibold text-white truncate">{card.name}</span>
+                      <span className={`text-[10px] font-medium ${isAtk ? 'text-red-400' : 'text-blue-400'}`}>
+                        {card.role}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline justify-between mt-1">
+                      <span className="font-display text-2xl font-bold tabular-nums text-white leading-none">
+                        {card.score} <span className="text-xs font-sans font-normal text-slate-400">VP</span>
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                        CP {card.cp}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
 
-            <div className="flex justify-between mt-6">
-               {activeTab === 5 ? (
-                 <Button onClick={handleSubmit} className="w-full bg-green-600 hover:bg-green-700" disabled={isSubmitting}>
-                    {isSubmitting ? 'Submitting...' : 'FINISH GAME'}
-                 </Button>
-               ) : (
-                 <Button onClick={() => setActiveTab((activeTab + 1) as any)} className="w-full">
-                    Next Round &rarr;
-                 </Button>
-               )}
+            {/* Responsive Player Panels: Single Focus on Mobile, 2 Columns on Desktop */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              <div className={activePlayerFocus === 'p1' ? 'block' : 'hidden lg:block'}>
+                <RoundInput
+                  edition={matchData.edition}
+                  playerRole={p1Role}
+                  battleReady={!!matchData.p1BattleReady}
+                  playerName={matchData.player1}
+                  playerData={matchData.rounds[activeTab - 1].p1}
+                  armyData={ARMY_DATA[matchData.army1]}
+                  detachmentName={matchData.detachmentP1}
+                  roundNumber={activeTab}
+                  primaryMission={matchData.primaryMission}
+                  onChange={d => updateRound(activeTab - 1, 'p1', d)}
+                  startingCp={getStartCpForRound(activeTab, 'p1')}
+                  priorPrimary={p1Prior.primary}
+                  priorSecondary={p1Prior.secondary}
+                  scoredSecondaries={p1Prior.scoredSecondaries}
+                />
+              </div>
+
+              <div className={activePlayerFocus === 'p2' ? 'block' : 'hidden lg:block'}>
+                <RoundInput
+                  isPlayer2
+                  edition={matchData.edition}
+                  playerRole={p2Role}
+                  battleReady={!!matchData.p2BattleReady}
+                  playerName={matchData.player2}
+                  playerData={matchData.rounds[activeTab - 1].p2}
+                  armyData={ARMY_DATA[matchData.army2]}
+                  detachmentName={matchData.detachmentP2}
+                  roundNumber={activeTab}
+                  primaryMission={matchData.primaryMission}
+                  onChange={d => updateRound(activeTab - 1, 'p2', d)}
+                  startingCp={getStartCpForRound(activeTab, 'p2')}
+                  priorPrimary={p2Prior.primary}
+                  priorSecondary={p2Prior.secondary}
+                  scoredSecondaries={p2Prior.scoredSecondaries}
+                />
+              </div>
+            </div>
+
+            <div className="pt-2">
+              {activeTab === 5 ? (
+                <Button
+                  onClick={handleSubmit}
+                  className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Submitting Match...' : 'Finish & Save Match'}
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => setActiveTab((activeTab + 1) as any)}
+                  className="w-full min-h-[48px]"
+                >
+                  Next Round &rarr;
+                </Button>
+              )}
             </div>
           </div>
         )}
-
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 bg-black border-t border-zinc-800 flex justify-between items-center text-xs font-orbitron z-50">
-         <button onClick={() => setActiveTab('setup')} className={`flex-1 py-4 text-center hover:bg-zinc-900 ${activeTab === 'setup' ? 'text-war-red bg-zinc-900 border-t-2 border-war-red' : 'text-zinc-500'}`}>SETUP</button>
-         {[1,2,3,4,5].map(r => (
-           <button 
-             key={r} 
-             onClick={() => setActiveTab(r as any)} 
-             className={`flex-1 py-4 text-center hover:bg-zinc-900 ${activeTab === r ? 'text-war-red bg-zinc-900 border-t-2 border-war-red' : 'text-zinc-500'}`}
-           >
-             R{r}
-           </button>
-         ))}
+      {/* Compact Fixed Bottom Round Nav */}
+      <nav className="fixed bottom-0 left-0 right-0 h-14 bg-war-panel/95 backdrop-blur-md border-t border-white/10 z-40">
+        <div className="max-w-6xl mx-auto h-full flex items-stretch">
+          <button
+            type="button"
+            onClick={() => setActiveTab('setup')}
+            className={`flex-1 flex items-center justify-center text-xs font-semibold transition-colors border-t-2 ${
+              activeTab === 'setup'
+                ? 'text-white border-war-red bg-white/5'
+                : 'text-slate-400 border-transparent hover:text-slate-200'
+            }`}
+          >
+            Setup
+          </button>
+          {[1, 2, 3, 4, 5].map(r => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => setActiveTab(r as any)}
+              className={`flex-1 flex items-center justify-center font-mono tabular-nums text-xs font-semibold transition-colors border-t-2 ${
+                activeTab === r
+                  ? 'text-white border-war-red bg-white/5'
+                  : 'text-slate-400 border-transparent hover:text-slate-200'
+              }`}
+            >
+              R{r}
+            </button>
+          ))}
+        </div>
       </nav>
-    </div>
+
+      <SheetSettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onSettingsChanged={() => setReRenderTrigger(prev => prev + 1)}
+      />
     </div>
   );
 };

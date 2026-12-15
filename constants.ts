@@ -1,6 +1,6 @@
 
 
-import { ArmyData, Stratagem, ScoringRule } from './types';
+import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules } from './types';
 
 export const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyJyZQqTEfGVwGZKCA2dZKESNMv3OZW4TlFoE3_ZDIZxnI9b4yWHoFNoJRwSCzX94O4/exec';
 
@@ -138,6 +138,48 @@ export const SECONDARY_SCORING: Record<string, ScoringRule> = {
 
 };
 
+// --- 11th Edition (Chapter Approved 2026-27) Secondaries ---
+export const SECONDARIES_11TH = [
+  "A GRIEVOUS BLOW",
+  "A TEMPTING TARGET",
+  "ASSASSINATION",
+  "BEACON",
+  "BEHIND ENEMY LINES",
+  "BRING IT DOWN",
+  "BURDEN OF TRUST",
+  "CENTRE GROUND",
+  "CLEANSE",
+  "DEFEND STRONGHOLD",
+  "DISPLAY OF MIGHT",
+  "ENGAGE ON ALL FRONTS",
+  "FORWARD POSITION",
+  "NO PRISONERS",
+  "OUTFLANK",
+  "OVERWHELMING FORCE",
+  "PLUNDER",
+  "SECURE NO MAN'S LAND"
+];
+
+export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
+  "A GRIEVOUS BLOW": { type: 'tiered', options: [0, 5], max: 5 },
+  "A TEMPTING TARGET": { type: 'tiered', options: [0, 5], max: 5 },
+  "ASSASSINATION": { type: 'tiered', options: [0, 3, 4, 5], max: 5 },
+  "BEACON": { type: 'tiered', options: [0, 3, 5], max: 5 },
+  "BEHIND ENEMY LINES": { type: 'tiered', options: [0, 3, 4, 5], max: 5 },
+  "BRING IT DOWN": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
+  "BURDEN OF TRUST": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
+  "CENTRE GROUND": { type: 'tiered', options: [0, 3, 5], max: 5 },
+  "CLEANSE": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
+  "DEFEND STRONGHOLD": { type: 'tiered', options: [0, 3], max: 3 },
+  "DISPLAY OF MIGHT": { type: 'tiered', options: [0, 4], max: 4 },
+  "ENGAGE ON ALL FRONTS": { type: 'tiered', options: [0, 1, 2, 4, 5], max: 5 },
+  "FORWARD POSITION": { type: 'tiered', options: [0, 5], max: 5 },
+  "NO PRISONERS": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
+  "OUTFLANK": { type: 'tiered', options: [0, 3, 5], max: 5 },
+  "OVERWHELMING FORCE": { type: 'tiered', options: [0, 3, 5], max: 5 },
+  "PLUNDER": { type: 'tiered', options: [0, 3, 5], max: 5 },
+  "SECURE NO MAN'S LAND": { type: 'tiered', options: [0, 5], max: 5 }
+};
 
 export const GENERAL_STRATAGEMS: Stratagem[] = [
   { name: "COMMAND RE-ROLL(move)Own", cost: 1 },
@@ -159,6 +201,79 @@ export const GENERAL_STRATAGEMS: Stratagem[] = [
   { name: "SMOKESCREEN", cost: 1 },
   { name: "HEROIC INTERVENTION", cost: 1 }
 ];
+
+// --- 11th Edition 10 Core Stratagems ---
+// Replaces Grenade -> Explosives, Tank Shock -> Crushing Impact, removes Go to Ground,
+// and supports Heroic Intervention 1 CP base or 2 CP with Into the Fray.
+export const GENERAL_STRATAGEMS_11TH: Stratagem[] = [
+  { name: "COMMAND RE-ROLL(move)Own", cost: 1 },
+  { name: "COMMAND RE-ROLL(shoot)Own", cost: 1 },
+  { name: "COMMAND RE-ROLL(charge)Own", cost: 1 },
+  { name: "COMMAND RE-ROLL(fight)Own", cost: 1 },
+  { name: "COMMAND RE-ROLL(move)opponent", cost: 1 },
+  { name: "COMMAND RE-ROLL(shoot)opponent", cost: 1 },
+  { name: "COMMAND RE-ROLL(charge)opponent", cost: 1 },
+  { name: "COMMAND RE-ROLL(fight)opponent", cost: 1 },
+  { name: "COUNTER-OFFENSIVE", cost: 2 },
+  { name: "EPIC CHALLENGE", cost: 1 },
+  { name: "INSANE BRAVERY", cost: 1 },
+  { name: "CRUSHING IMPACT", cost: 1 },
+  { name: "EXPLOSIVES", cost: 1 },
+  { name: "RAPID INGRESS", cost: 1 },
+  { name: "FIRE OVERWATCH", cost: 1 },
+  { name: "SMOKESCREEN", cost: 1 },
+  { name: "HEROIC INTERVENTION", cost: 1 },
+  { name: "HEROIC INTERVENTION (INTO THE FRAY)", cost: 2 }
+];
+
+export const EDITION_RULES: Record<Edition, EditionRules> = {
+  '10th': {
+    edition: '10th',
+    label: '10th Edition',
+    primaryCap: 50,
+    secondaryCap: 40,
+    roundSecondaryCap: null,
+    supportsBattleReady: false,
+    secondaries: SECONDARIES,
+    secondaryScoring: SECONDARY_SCORING,
+    coreStratagems: GENERAL_STRATAGEMS,
+    r1Restricted: ['DISPLAY OF MIGHT', 'DEFEND STRONGHOLD'],
+    fixedEligible: ['ASSASSINATION', 'BRING IT DOWN', 'CLEANSE', 'ENGAGE ON ALL FRONTS', 'ESTABLISH LOCUS', 'BEHIND ENEMY LINES', 'CULL THE HORDE']
+  },
+  '11th': {
+    edition: '11th',
+    label: '11th Edition (CA 2026–27)',
+    primaryCap: 45,
+    secondaryCap: 45,
+    roundSecondaryCap: 15,
+    supportsBattleReady: true,
+    secondaries: SECONDARIES_11TH,
+    secondaryScoring: SECONDARY_SCORING_11TH,
+    coreStratagems: GENERAL_STRATAGEMS_11TH,
+    r1Restricted: ['DISPLAY OF MIGHT', 'DEFEND STRONGHOLD', 'BEHIND ENEMY LINES', 'FORWARD POSITION'],
+    fixedEligible: ['A GRIEVOUS BLOW', 'BRING IT DOWN', 'ASSASSINATION', 'ENGAGE ON ALL FRONTS']
+  }
+};
+
+export const getPreferredEdition = (): Edition => {
+  const saved = localStorage.getItem('battleforge_edition');
+  return saved === '10th' || saved === '11th' ? saved : '11th';
+};
+
+export const setPreferredEdition = (edition: Edition): void => {
+  localStorage.setItem('battleforge_edition', edition);
+};
+
+export const getEditionRules = (edition?: Edition): EditionRules => {
+  return EDITION_RULES[edition === '11th' ? '11th' : '10th'];
+};
+
+export const capRoundSecondary = (rawRoundSecondary: number, edition?: Edition): number => {
+  const rules = getEditionRules(edition);
+  return rules.roundSecondaryCap !== null
+    ? Math.min(rules.roundSecondaryCap, rawRoundSecondary)
+    : rawRoundSecondary;
+};
 
 export const DETACHMENT_STRATAGEMS: Record<string, Stratagem[]> = {
 
