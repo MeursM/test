@@ -1,6 +1,6 @@
 
 
-import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules } from './types';
+import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules, ForceDisposition } from './types';
 
 export const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyJyZQqTEfGVwGZKCA2dZKESNMv3OZW4TlFoE3_ZDIZxnI9b4yWHoFNoJRwSCzX94O4/exec';
 
@@ -15,73 +15,206 @@ export const MISSIONS = [
 ];
 
 // Default Rule: Additive 5s
-const STANDARD_PRIMARY: ScoringRule = { type: 'additive', buttons: [5, 5, 5], max: 15 };
+const STANDARD_PRIMARY: ScoringRule = {
+  type: 'additive',
+  description: 'Score 5 VP per objective marker you control at the end of your Command phase (or end of turn in Battle Round 5), up to 15 VP per round.',
+  groups: [
+    {
+      label: 'Objectives Controlled',
+      description: 'Tap +5 for each objective marker you control (1+, 2+, or more than opponent depending on mission).',
+      buttons: [5, 5, 5],
+      max: 15
+    }
+  ],
+  max: 15
+};
 
 export const PRIMARY_SCORING: Record<string, ScoringRule> = {
-  "Burden of Trust": { 
-    type: 'additive', 
+  "Burden of Trust": {
+    type: 'additive',
+    description: 'End of Command phase (or R5 end of turn): 4 VP per objective controlled (excluding home), plus 2 VP per guarded objective.',
     max: 26,
     groups: [
-      { label: "Control Objectives", buttons: [4, 4, 4, 4], max: 16 },
-      { label: "Guard", buttons: [2,2,2,2,2], max: 10 }
+      { label: "Control Objectives", description: "+4 VP for each non-home objective you control (Max 16)", buttons: [4, 4, 4, 4], max: 16 },
+      { label: "Guard Objectives", description: "+2 VP for each objective guarded by an eligible unit (Max 10)", buttons: [2, 2, 2, 2, 2], max: 10 }
     ]
   },
-  "Hidden Supplies": STANDARD_PRIMARY,
-  "Linchpin": { 
-    type: 'additive', 
+  "Hidden Supplies": {
+    ...STANDARD_PRIMARY,
+    description: 'End of Command phase (R2–5): 5 VP each for controlling 1+, 2+, or more objectives than your opponent (with extra NML markers).'
+  },
+  "Linchpin": {
+    type: 'additive',
+    description: 'Home objective matters: score 3 VP per objective if you do not hold home, or 3 VP for home + 5 VP per other objective if you hold home.',
     max: 15,
     groups: [
-      { label: "no home Objectives", buttons: [3, 3, 3, 3], max: 12 },
-      { label: "With home Objective", buttons: [3,5,5,5,5], max: 15 }
+      { label: "Without Home Objective", description: "+3 VP per objective controlled when you do not control your home objective (Max 12)", buttons: [3, 3, 3, 3], max: 12 },
+      { label: "With Home Objective", description: "+3 VP for your home objective, then +5 VP for each other objective controlled (Max 15)", buttons: [3, 5, 5, 5, 5], max: 15 }
     ]
   },
-  "Purge the Foe": { 
-    type: 'additive', 
+  "Purge the Foe": {
+    type: 'additive',
+    description: 'Score for destroying enemy units each round and controlling objectives (End of Battle Round / Command phase).',
     max: 16,
     groups: [
-      { label: "One or more destroyed", buttons: [4], max: 4 },
-      { label: "more destroyed", buttons: [4], max: 4 },
-      { label: "One Objective, more then the other", buttons: [4,4], max: 8 }
+      { label: "1+ Enemy Unit Destroyed", description: "+4 VP if 1 or more enemy units were destroyed this round", buttons: [4], max: 4 },
+      { label: "More Units Destroyed", description: "+4 VP if you destroyed more enemy units than your opponent", buttons: [4], max: 4 },
+      { label: "Objective Control", description: "+4 VP for controlling 1+ objective, +4 VP for controlling more than opponent", buttons: [4, 4], max: 8 }
     ]
   },
-  // Scorched Earth: Grouped. Burn (Max 10) + Control (Max 10). Global Max 15.
-  "Scorched Earth": { 
-    type: 'additive', 
+  "Scorched Earth": {
+    type: 'additive',
+    description: 'Score 5 VP per controlled objective (up to 10 VP) and burn NML/opponent objectives for 5 or 10 VP.',
     max: 20,
     groups: [
-      { label: "Burn Objectives", buttons: [5, 10], max: 10 },
-      { label: "Control Objectives", buttons: [5, 5], max: 10 }
+      { label: "Burn Objectives", description: "+5 VP for burning NML objective, +10 VP for opponent's home objective (Max 10)", buttons: [5, 10], max: 10 },
+      { label: "Control Objectives", description: "+5 VP per controlled objective (Max 10)", buttons: [5, 5], max: 10 }
     ]
   },
-  "Supply Drop": { 
-    type: 'additive', 
+  "Supply Drop": {
+    type: 'additive',
+    description: 'No Man\'s Land objectives scale in value: 5 VP in R2–3, 8 VP in R4, and 15 VP for the final remaining objective in R5.',
     max: 16,
     groups: [
-      { label: "Second and Third", buttons: [5,5,5], max: 15},
-      { label: "Fourth", buttons: [8,8], max: 16 },
-      { label: "Fifth", buttons: [15], max: 15 }
+      { label: "Rounds 2 & 3", description: "+5 VP per No Man's Land objective controlled", buttons: [5, 5, 5], max: 15 },
+      { label: "Round 4", description: "+8 VP per remaining No Man's Land objective controlled", buttons: [8, 8], max: 16 },
+      { label: "Round 5", description: "+15 VP for controlling the final remaining No Man's Land objective", buttons: [15], max: 15 }
     ]
   },
-  "Take and Hold": STANDARD_PRIMARY,
-  "Terraform": { 
-    type: 'additive', 
+  "Take and Hold": {
+    ...STANDARD_PRIMARY,
+    description: 'End of Command phase (R2–5): 5 VP for each objective marker you control, up to 15 VP per round.'
+  },
+  "Terraform": {
+    type: 'additive',
+    description: 'Control objectives for 4 VP each (Max 12 VP) plus 1 VP per terraformed objective you control/held.',
     max: 16,
     groups: [
-      { label: "Terraformed Objectives", buttons: [1,1,1,1], max: 4 },
-      { label: "Control Objectives", buttons: [4,4,4,4], max: 12 }
+      { label: "Terraformed Objectives", description: "+1 VP per terraformed objective (Max 4)", buttons: [1, 1, 1, 1], max: 4 },
+      { label: "Control Objectives", description: "+4 VP per controlled objective (Max 12)", buttons: [4, 4, 4, 4], max: 12 }
     ]
   },
-  "The Ritual": STANDARD_PRIMARY,
-  "Unexploded Ordnance": { 
-    type: 'additive', 
+  "The Ritual": {
+    ...STANDARD_PRIMARY,
+    description: 'Spawn new NML objectives via The Ritual action; score 5 VP per objective controlled at Command phase (Max 15 VP).'
+  },
+  "Unexploded Ordnance": {
+    type: 'additive',
+    description: 'Push NML hazard markers forward; end-of-turn VP scales by distance to opponent deployment zone.',
     max: 24,
     groups: [
-      { label: "within opponent deployment", buttons: [8,8,8], max: 24},
-      { label: "withing 6''", buttons: [5,5,5], max: 15 },
-      { label: "within 12''", buttons: [2,2,2], max: 6 }
+      { label: "In Opponent Deployment", description: "+8 VP per objective wholly within opponent's deployment zone", buttons: [8, 8, 8], max: 24 },
+      { label: "Within 6\" of Opponent DZ", description: "+5 VP per objective within 6\" of opponent's deployment zone", buttons: [5, 5, 5], max: 15 },
+      { label: "Within 12\" of Opponent DZ", description: "+2 VP per objective within 12\" of opponent's deployment zone", buttons: [2, 2, 2], max: 6 }
     ]
   },
   'default': STANDARD_PRIMARY
+};
+
+// --- 11th Edition (Chapter Approved 2026-27) Force Dispositions & 5x5 Primary Matrix ---
+export const FORCE_DISPOSITIONS: ForceDisposition[] = [
+  'Take and Hold',
+  'Purge the Foe',
+  'Disruption',
+  'Reconnaissance',
+  'Priority Assets'
+];
+
+export const FORCE_DISPOSITION_DESCRIPTIONS: Record<ForceDisposition, string> = {
+  'Take and Hold': 'Objective control & holding territory',
+  'Purge the Foe': 'Destroying enemy units & combat pressure',
+  'Disruption': 'Denying opponent objectives & interference',
+  'Reconnaissance': 'Forward scouting & board presence',
+  'Priority Assets': 'Relic extraction & tactical objective actions'
+};
+
+// Row = your Force Disposition, Column = opponent's Force Disposition
+export const FORCE_DISPOSITION_MATRIX: Record<ForceDisposition, Record<ForceDisposition, string>> = {
+  'Take and Hold': {
+    'Take and Hold': 'Battlefield Dominance',
+    'Purge the Foe': 'Immovable Object',
+    'Disruption': 'Determined Acquisition',
+    'Reconnaissance': 'Purge and Secure',
+    'Priority Assets': 'Inescapable Dominion'
+  },
+  'Purge the Foe': {
+    'Take and Hold': 'Unstoppable Force',
+    'Purge the Foe': 'Meatgrinder',
+    'Disruption': 'Punishment',
+    'Reconnaissance': 'Consecrate',
+    'Priority Assets': "Destroyer's Wrath"
+  },
+  'Disruption': {
+    'Take and Hold': 'Death Trap',
+    'Purge the Foe': 'Delaying Action',
+    'Disruption': 'Outmanoeuvre',
+    'Reconnaissance': 'Smoke and Mirrors',
+    'Priority Assets': 'Locate and Deny'
+  },
+  'Reconnaissance': {
+    'Take and Hold': 'Reconnaissance Sweep',
+    'Purge the Foe': 'Triangulation',
+    'Disruption': 'Surveil the Foe',
+    'Reconnaissance': 'Gather Intel',
+    'Priority Assets': 'Search and Scour'
+  },
+  'Priority Assets': {
+    'Take and Hold': 'Secure Asset',
+    'Purge the Foe': 'Vital Link',
+    'Disruption': 'Extract Relic',
+    'Reconnaissance': 'Vanguard Operation',
+    'Priority Assets': 'Sabotage'
+  }
+};
+
+export const getPrimaryMissionForDisposition = (
+  ownDisposition?: ForceDisposition,
+  opponentDisposition?: ForceDisposition
+): string => {
+  if (!ownDisposition || !opponentDisposition) return '';
+  return FORCE_DISPOSITION_MATRIX[ownDisposition]?.[opponentDisposition] || '';
+};
+
+export const PRIMARY_MISSION_NOTES_11TH: Record<string, string> = {
+  'Battlefield Dominance': 'Control objectives across Command phase & R5 end of turn; early turns reward holding more objectives.',
+  'Immovable Object': 'Hold central & No Man\'s Land objectives through Command phase and R5 end of turn.',
+  'Determined Acquisition': 'Take and Hold vs Disruption: secure and retain contested objectives.',
+  'Purge and Secure': 'Destroy enemy units on objectives and secure markers at end of turn / Command phase.',
+  'Inescapable Dominion': 'End of turn: +4 VP for 3+ objectives. R2+ Command / R5 end: +5 VP for 2+ obj, +4 VP for more than opponent.',
+  'Unstoppable Force': 'Purge the Foe vs Take and Hold: score by destroying units and pushing enemies off markers.',
+  'Meatgrinder': 'Purge the Foe mirror: score for enemy units destroyed and out-killing your opponent.',
+  'Punishment': 'Purge the Foe vs Disruption: punish exposed units and clear contested areas.',
+  'Consecrate': 'Purge the Foe vs Reconnaissance: hunt forward units and claim contested ground.',
+  "Destroyer's Wrath": 'Purge the Foe vs Priority Assets: disrupt asset runners and destroy key enemy units.',
+  'Death Trap': 'Disruption vs Take and Hold: deny opponent objective control and punish overextension.',
+  'Delaying Action': 'Disruption vs Purge the Foe: blunt enemy momentum and deny kill/control windows.',
+  'Outmanoeuvre': 'Disruption mirror: out-position your opponent and control shifting board zones.',
+  'Smoke and Mirrors': 'Disruption vs Reconnaissance: screen forward scouts and deny enemy board control.',
+  'Locate and Deny': 'Disruption vs Priority Assets: contest priority markers and block extraction actions.',
+  'Reconnaissance Sweep': 'Reconnaissance vs Take and Hold: project units into No Man\'s Land and enemy territory.',
+  'Triangulation': 'Reconnaissance vs Purge the Foe: maintain spread board presence while evading attrition.',
+  'Surveil the Foe': 'Reconnaissance vs Disruption: establish sightlines and hold multiple quarters/zones.',
+  'Gather Intel': 'Reconnaissance mirror: complete forward scouting & territory presence conditions.',
+  'Search and Scour': 'Reconnaissance vs Priority Assets: sweep priority zones and contest key assets.',
+  'Secure Asset': 'Priority Assets vs Take and Hold: complete tactical asset actions on contested objectives.',
+  'Vital Link': 'Priority Assets vs Purge the Foe: protect asset chains while performing objective actions.',
+  'Extract Relic': 'Priority Assets vs Disruption: secure and extract priority assets under interference.',
+  'Vanguard Operation': 'Priority Assets vs Reconnaissance: push forward to secure priority asset sites.',
+  'Sabotage': 'Priority Assets mirror: complete asset operations while contesting opponent sites.'
+};
+
+export const ELEVENTH_PRIMARY_RULE: ScoringRule = {
+  type: 'quick',
+  description: 'Score conditions listed on your Force Disposition Primary card (max 15 VP per Battle Round, 45 VP total).',
+  buttons: [1, 2, 3, 4, 5],
+  optionLabels: {
+    1: 'Minor bonus or single-point marker condition (+1 VP)',
+    2: 'Early-turn objective / unit destruction condition (+2 VP)',
+    3: 'Standard objective control or action condition (+3 VP)',
+    4: 'Major control / end-of-turn threshold condition (+4 VP)',
+    5: 'Primary hold or Round 5 objective reward (+5 VP)'
+  },
+  max: 15
 };
 
 export const SECONDARIES = [
@@ -107,35 +240,214 @@ export const SECONDARIES = [
 ];
 
 export const SECONDARY_SCORING: Record<string, ScoringRule> = {
-  "AREA DENIAL": { type: 'tiered', options: [0, 2, 5], max: 5 },
-  "ASSASSINATION": { type: 'tiered', options: [0, 3, 4, 5], max: 5 },
-  "A TEMPTING TARGET": { type: 'tiered', options: [0, 5], max: 5 },
-
-  "BEHIND ENEMY LINES": { type: 'tiered', options: [0, 3, 4], max: 4 },
-  "BRING IT DOWN": { type: 'tiered', options: [0, 2, 4], max: 4 },
-
-  "CLEANSE": { type: 'tiered', options: [0, 2, 4, 5], max: 4 },
-  "CULL THE HORDE": { type: 'tiered', options: [0, 5], max: 5 },
-
-  "DEFEND STRONGHOLD": { type: 'tiered', options: [0, 3], max: 3 },
-  "DISPLAY OF MIGHT": { type: 'tiered', options: [0, 4], max: 4 },
-
-  "ENGAGE ON ALL FRONTS": { type: 'tiered', options: [0, 1, 2, 4], max: 4 },
-  "ESTABLISH LOCUS": { type: 'tiered', options: [0, 2 ,4], max: 4 },
-  "EXTEND BATTLE LINES": { type: 'tiered', options: [0, 2 ,4], max: 4 },
-
-  "MARKED FOR DEATH": { type: 'tiered', options: [0, 2, 5], max: 5 },
-
-  "NO PRISONERS": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
-
-  "OVERWHELMING FORCE": { type: 'tiered', options: [0, 3, 5], max: 5 },
-
-  "RECOVER ASSETS": { type: 'tiered', options: [0, 3, 5], max: 5 },
-
-  "SABOTAGE": { type: 'tiered', options: [0, 3 , 6], max: 6 },
-  "SECURE NO MAN'S LAND": { type: 'tiered', options: [0, 2, 5], max: 5 },
-  "STORM HOSTILE OBJECTIVE": { type: 'tiered', options: [0, 4], max: 4 },
-
+  "AREA DENIAL": {
+    type: 'tiered',
+    description: 'End of your turn: keep enemy units away from the centre of the battlefield.',
+    options: [0, 2, 5],
+    optionLabels: {
+      0: 'Enemy units within 3" of centre (not scored)',
+      2: 'No enemy units within 3" of centre, and 1+ friendly unit within 3"',
+      5: 'No enemy units within 6" of centre, and 1+ friendly unit within 3"'
+    },
+    max: 5
+  },
+  "ASSASSINATION": {
+    type: 'tiered',
+    description: 'End of turn: score for destroying enemy Character models.',
+    options: [0, 3, 4, 5],
+    optionLabels: {
+      0: 'No enemy Character models destroyed',
+      3: 'Fixed: 3 VP per Character destroyed (or partial score)',
+      4: 'Tactical: 1+ enemy Character model destroyed this turn',
+      5: 'Multiple Characters or Warlord bonus scored (5 VP)'
+    },
+    max: 5
+  },
+  "A TEMPTING TARGET": {
+    type: 'tiered',
+    description: 'Opponent picks a No Man\'s Land objective when drawn; score if you control it at end of turn.',
+    options: [0, 5],
+    optionLabels: {
+      0: 'Do not control the chosen Tempting Target objective',
+      5: 'Control the Tempting Target objective at end of your turn'
+    },
+    max: 5
+  },
+  "BEHIND ENEMY LINES": {
+    type: 'tiered',
+    description: 'End of your turn: have non-Aircraft, non-Battle-shocked units wholly in opponent\'s deployment zone.',
+    options: [0, 3, 4],
+    optionLabels: {
+      0: 'No eligible units wholly in opponent\'s deployment zone',
+      3: '1 eligible unit wholly within opponent\'s deployment zone',
+      4: '2 or more eligible units wholly within opponent\'s deployment zone'
+    },
+    max: 4
+  },
+  "BRING IT DOWN": {
+    type: 'tiered',
+    description: 'End of turn: score for destroying enemy Monster or Vehicle units.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'No enemy Monster or Vehicle units destroyed',
+      2: '1 Monster/Vehicle destroyed (Wounds < 15)',
+      4: 'Monster/Vehicle with 15+ Wounds or multiple destroyed'
+    },
+    max: 4
+  },
+  "CLEANSE": {
+    type: 'tiered',
+    description: 'Shooting phase action on objectives outside your deployment zone.',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: 'Cleanse action not completed',
+      2: '1 objective marker cleansed',
+      4: '2 or more objective markers cleansed',
+      5: 'Fixed / bonus cleansed objectives total (5 VP)'
+    },
+    max: 4
+  },
+  "CULL THE HORDE": {
+    type: 'tiered',
+    description: 'End of turn: destroy an enemy unit with Starting Strength 20+ (or 25+ Wounds).',
+    options: [0, 5],
+    optionLabels: {
+      0: 'No eligible Horde unit destroyed',
+      5: 'Destroyed 1+ eligible enemy Horde unit (20+ models / 25+ Wounds)'
+    },
+    max: 5
+  },
+  "DEFEND STRONGHOLD": {
+    type: 'tiered',
+    description: 'End of opponent\'s turn (Battle Round 2+): control objective(s) in your deployment zone.',
+    options: [0, 3],
+    optionLabels: {
+      0: 'Do not control an objective in your deployment zone',
+      3: 'Control 1+ objective marker in your deployment zone'
+    },
+    max: 3
+  },
+  "DISPLAY OF MIGHT": {
+    type: 'tiered',
+    description: 'End of your turn (Battle Round 2+): outnumber enemy units in No Man\'s Land.',
+    options: [0, 4],
+    optionLabels: {
+      0: 'Do not have more units in No Man\'s Land than opponent',
+      4: 'More eligible friendly units in No Man\'s Land than opponent'
+    },
+    max: 4
+  },
+  "ENGAGE ON ALL FRONTS": {
+    type: 'tiered',
+    description: 'End of your turn: have non-Battle-shocked units wholly in different table quarters (>6" from center).',
+    options: [0, 1, 2, 4],
+    optionLabels: {
+      0: 'Units in fewer than 2 table quarters',
+      1: 'Units in 2 different table quarters',
+      2: 'Units in 3 different table quarters',
+      4: 'Units in all 4 table quarters'
+    },
+    max: 4
+  },
+  "ESTABLISH LOCUS": {
+    type: 'tiered',
+    description: 'Action completed at end of turn in No Man\'s Land or opponent\'s deployment zone.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Establish Locus action not completed',
+      2: 'Action completed within No Man\'s Land',
+      4: 'Action completed wholly within opponent\'s deployment zone'
+    },
+    max: 4
+  },
+  "EXTEND BATTLE LINES": {
+    type: 'tiered',
+    description: 'End of your turn: control your home objective and at least one No Man\'s Land objective.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Do not control any No Man\'s Land objective',
+      2: 'Control 1+ No Man\'s Land objective (without controlling home)',
+      4: 'Control 1+ home objective AND 1+ No Man\'s Land objective'
+    },
+    max: 4
+  },
+  "MARKED FOR DEATH": {
+    type: 'tiered',
+    description: 'Destroy one of the 3 enemy units marked by your opponent at the start of the turn.',
+    options: [0, 2, 5],
+    optionLabels: {
+      0: 'No marked enemy unit destroyed',
+      2: 'Gamma target (opponent\'s choice) destroyed',
+      5: '1+ Alpha marked enemy unit destroyed'
+    },
+    max: 5
+  },
+  "NO PRISONERS": {
+    type: 'tiered',
+    description: 'End of turn: score 2 VP for each enemy unit destroyed (up to 5 VP).',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: '0 enemy units destroyed',
+      2: '1 enemy unit destroyed',
+      4: '2 enemy units destroyed',
+      5: '3 or more enemy units destroyed (5 VP max)'
+    },
+    max: 5
+  },
+  "OVERWHELMING FORCE": {
+    type: 'tiered',
+    description: 'Destroy enemy units that started the turn within range of an objective marker (3 VP each).',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'No enemy unit on an objective destroyed',
+      3: '1 enemy unit within range of an objective destroyed',
+      5: '2 or more enemy units on objectives destroyed (5 VP max)'
+    },
+    max: 5
+  },
+  "RECOVER ASSETS": {
+    type: 'tiered',
+    description: 'Action completed simultaneously across different areas of the battlefield.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'Recover Assets action not completed by 2+ units',
+      3: '2 units completed Recover Assets in different zones',
+      5: '3 units completed Recover Assets in all 3 zones'
+    },
+    max: 5
+  },
+  "SABOTAGE": {
+    type: 'tiered',
+    description: 'Action completed within a terrain feature outside your deployment zone.',
+    options: [0, 3, 6],
+    optionLabels: {
+      0: 'Sabotage action not completed',
+      3: 'Completed on terrain not in opponent\'s deployment zone',
+      6: 'Completed on terrain within opponent\'s deployment zone'
+    },
+    max: 6
+  },
+  "SECURE NO MAN'S LAND": {
+    type: 'tiered',
+    description: 'End of your turn: control objective markers in No Man\'s Land.',
+    options: [0, 2, 5],
+    optionLabels: {
+      0: 'Control 0 No Man\'s Land objectives',
+      2: 'Control 1 No Man\'s Land objective',
+      5: 'Control 2 or more No Man\'s Land objectives'
+    },
+    max: 5
+  },
+  "STORM HOSTILE OBJECTIVE": {
+    type: 'tiered',
+    description: 'End of your turn: control an objective your opponent controlled at the start of the turn.',
+    options: [0, 4],
+    optionLabels: {
+      0: 'Did not take control of a hostile objective',
+      4: 'Control 1+ objective marker controlled by opponent at turn start'
+    },
+    max: 4
+  }
 };
 
 // --- 11th Edition (Chapter Approved 2026-27) Secondaries ---
@@ -161,24 +473,206 @@ export const SECONDARIES_11TH = [
 ];
 
 export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
-  "A GRIEVOUS BLOW": { type: 'tiered', options: [0, 5], max: 5 },
-  "A TEMPTING TARGET": { type: 'tiered', options: [0, 5], max: 5 },
-  "ASSASSINATION": { type: 'tiered', options: [0, 3, 4, 5], max: 5 },
-  "BEACON": { type: 'tiered', options: [0, 3, 5], max: 5 },
-  "BEHIND ENEMY LINES": { type: 'tiered', options: [0, 3, 4, 5], max: 5 },
-  "BRING IT DOWN": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
-  "BURDEN OF TRUST": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
-  "CENTRE GROUND": { type: 'tiered', options: [0, 3, 5], max: 5 },
-  "CLEANSE": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
-  "DEFEND STRONGHOLD": { type: 'tiered', options: [0, 3], max: 3 },
-  "DISPLAY OF MIGHT": { type: 'tiered', options: [0, 4], max: 4 },
-  "ENGAGE ON ALL FRONTS": { type: 'tiered', options: [0, 1, 2, 4, 5], max: 5 },
-  "FORWARD POSITION": { type: 'tiered', options: [0, 5], max: 5 },
-  "NO PRISONERS": { type: 'tiered', options: [0, 2, 4, 5], max: 5 },
-  "OUTFLANK": { type: 'tiered', options: [0, 3, 5], max: 5 },
-  "OVERWHELMING FORCE": { type: 'tiered', options: [0, 3, 5], max: 5 },
-  "PLUNDER": { type: 'tiered', options: [0, 3, 5], max: 5 },
-  "SECURE NO MAN'S LAND": { type: 'tiered', options: [0, 5], max: 5 }
+  "A GRIEVOUS BLOW": {
+    type: 'tiered',
+    description: 'Score by destroying an enemy unit with a Starting Strength of 13+ models.',
+    options: [0, 5],
+    optionLabels: {
+      0: 'No enemy unit with 13+ starting models destroyed',
+      5: 'Destroyed an enemy unit with 13+ starting models'
+    },
+    max: 5
+  },
+  "A TEMPTING TARGET": {
+    type: 'tiered',
+    description: 'Opponent picks a No Man\'s Land objective; control it at the end of your turn.',
+    options: [0, 5],
+    optionLabels: {
+      0: 'Do not control the chosen Tempting Target objective',
+      5: 'Control the chosen Tempting Target objective at end of turn'
+    },
+    max: 5
+  },
+  "ASSASSINATION": {
+    type: 'tiered',
+    description: 'Destroy enemy Character models during the battle round.',
+    options: [0, 3, 4, 5],
+    optionLabels: {
+      0: 'No enemy Character models destroyed',
+      3: '1 enemy Character destroyed (lower tier)',
+      4: '1+ enemy Character destroyed (standard tier)',
+      5: 'Enemy Warlord or multiple Characters destroyed (5 VP)'
+    },
+    max: 5
+  },
+  "BEACON": {
+    type: 'tiered',
+    description: 'Select a friendly unit when drawn; keep it alive outside your deployment zone.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'Beacon unit destroyed or still in own deployment zone',
+      3: 'Beacon unit alive outside your deployment zone (tier 1)',
+      5: 'Beacon unit alive in forward / opponent territory (5 VP)'
+    },
+    max: 5
+  },
+  "BEHIND ENEMY LINES": {
+    type: 'tiered',
+    description: 'End of turn: have eligible friendly units wholly within opponent\'s deployment zone.',
+    options: [0, 3, 4, 5],
+    optionLabels: {
+      0: 'No eligible units wholly in opponent\'s deployment zone',
+      3: '1 unit wholly within opponent\'s deployment zone',
+      4: '2 units wholly within opponent\'s deployment zone (tier 2)',
+      5: '2+ units wholly within opponent\'s deployment zone (5 VP)'
+    },
+    max: 5
+  },
+  "BRING IT DOWN": {
+    type: 'tiered',
+    description: 'Destroy enemy Monster or Vehicle units during the turn.',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: 'No enemy Monster or Vehicle units destroyed',
+      2: '1 Monster/Vehicle destroyed (base tier)',
+      4: '2+ or high-Wound Monster/Vehicle destroyed',
+      5: 'Maximum Monster/Vehicle destruction tier (5 VP)'
+    },
+    max: 5
+  },
+  "BURDEN OF TRUST": {
+    type: 'tiered',
+    description: 'Assign friendly units to guard objectives you control outside your deployment zone.',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: 'No guarded objectives held',
+      2: '1 objective successfully guarded (2 VP)',
+      4: '2 objectives successfully guarded (4 VP)',
+      5: 'Maximum guarded objective threshold achieved (5 VP)'
+    },
+    max: 5
+  },
+  "CENTRE GROUND": {
+    type: 'tiered',
+    description: 'End of your turn: hold the centre of the battlefield without enemy contestation.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'Centre contested by enemy units or uncontrolled',
+      3: 'Hold near the centre of the battlefield uncontested',
+      5: 'Strictly control the centre zone uncontested (5 VP)'
+    },
+    max: 5
+  },
+  "CLEANSE": {
+    type: 'tiered',
+    description: 'Complete the Cleanse action on objectives outside your deployment zone.',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: 'Cleanse action not completed',
+      2: '1 objective marker cleansed',
+      4: '2 objective markers cleansed',
+      5: 'Full tactical Cleanse threshold completed (5 VP)'
+    },
+    max: 5
+  },
+  "DEFEND STRONGHOLD": {
+    type: 'tiered',
+    description: 'Control objective marker(s) in your own deployment zone (Battle Round 2+).',
+    options: [0, 3],
+    optionLabels: {
+      0: 'Home objective not controlled',
+      3: 'Control 1+ objective in your deployment zone'
+    },
+    max: 3
+  },
+  "DISPLAY OF MIGHT": {
+    type: 'tiered',
+    description: 'Have more friendly units in No Man\'s Land than your opponent (Battle Round 2+).',
+    options: [0, 4],
+    optionLabels: {
+      0: 'Do not outnumber opponent in No Man\'s Land',
+      4: 'More friendly units in No Man\'s Land than opponent'
+    },
+    max: 4
+  },
+  "ENGAGE ON ALL FRONTS": {
+    type: 'tiered',
+    description: 'End of turn: occupy multiple table quarters with eligible friendly units.',
+    options: [0, 1, 2, 4, 5],
+    optionLabels: {
+      0: 'Fewer than 2 table quarters occupied',
+      1: '2 table quarters occupied',
+      2: '3 table quarters occupied',
+      4: 'All 4 table quarters occupied (base)',
+      5: 'All 4 table quarters occupied (full bonus)'
+    },
+    max: 5
+  },
+  "FORWARD POSITION": {
+    type: 'tiered',
+    description: 'Control forward No Man\'s Land objective(s) excluding the central objective (R2+).',
+    options: [0, 5],
+    optionLabels: {
+      0: 'Forward No Man\'s Land condition not met',
+      5: 'Control eligible forward No Man\'s Land objective(s)'
+    },
+    max: 5
+  },
+  "NO PRISONERS": {
+    type: 'tiered',
+    description: 'Destroy enemy units during the turn (up to 5 VP).',
+    options: [0, 2, 4, 5],
+    optionLabels: {
+      0: '0 enemy units destroyed',
+      2: '1 enemy unit destroyed',
+      4: '2 enemy units destroyed',
+      5: '3 or more enemy units destroyed (5 VP max)'
+    },
+    max: 5
+  },
+  "OUTFLANK": {
+    type: 'tiered',
+    description: 'Have units within 6" of battlefield edges outside your deployment zone.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'No units on eligible board edges outside your DZ',
+      3: 'Unit within 6" of 1 board edge outside your DZ',
+      5: 'Units within 6" of opposite board edges outside your DZ'
+    },
+    max: 5
+  },
+  "OVERWHELMING FORCE": {
+    type: 'tiered',
+    description: 'Destroy enemy units within range of an objective marker.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'No enemy unit on an objective destroyed',
+      3: '1 enemy unit within range of an objective destroyed',
+      5: '2 or more enemy units on objectives destroyed (5 VP)'
+    },
+    max: 5
+  },
+  "PLUNDER": {
+    type: 'tiered',
+    description: 'Perform the Plunder action on a terrain feature outside your deployment zone.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'Plunder action not completed',
+      3: 'Partial / secondary Plunder condition completed (3 VP)',
+      5: 'Completed Plunder action on terrain outside your territory'
+    },
+    max: 5
+  },
+  "SECURE NO MAN'S LAND": {
+    type: 'tiered',
+    description: 'Control the required No Man\'s Land objectives at the end of your turn.',
+    options: [0, 5],
+    optionLabels: {
+      0: 'No Man\'s Land control threshold not met',
+      5: 'Control required No Man\'s Land objectives (5 VP)'
+    },
+    max: 5
+  }
 };
 
 export const GENERAL_STRATAGEMS: Stratagem[] = [
@@ -232,6 +726,7 @@ export const EDITION_RULES: Record<Edition, EditionRules> = {
     label: '10th Edition',
     primaryCap: 50,
     secondaryCap: 40,
+    roundPrimaryCap: null,
     roundSecondaryCap: null,
     supportsBattleReady: false,
     secondaries: SECONDARIES,
@@ -245,6 +740,7 @@ export const EDITION_RULES: Record<Edition, EditionRules> = {
     label: '11th Edition (CA 2026–27)',
     primaryCap: 45,
     secondaryCap: 45,
+    roundPrimaryCap: 15,
     roundSecondaryCap: 15,
     supportsBattleReady: true,
     secondaries: SECONDARIES_11TH,
@@ -266,6 +762,13 @@ export const setPreferredEdition = (edition: Edition): void => {
 
 export const getEditionRules = (edition?: Edition): EditionRules => {
   return EDITION_RULES[edition === '11th' ? '11th' : '10th'];
+};
+
+export const capRoundPrimary = (rawRoundPrimary: number, edition?: Edition): number => {
+  const rules = getEditionRules(edition);
+  return rules.roundPrimaryCap !== null
+    ? Math.min(rules.roundPrimaryCap, rawRoundPrimary)
+    : rawRoundPrimary;
 };
 
 export const capRoundSecondary = (rawRoundSecondary: number, edition?: Edition): number => {
@@ -818,3 +1321,19 @@ OTHER_ARMIES.forEach(army => {
         }
     }
 });
+
+export const parseDetachments = (raw?: string): string[] => {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+    )
+  );
+};
+
+export const formatDetachments = (list: string[]): string => {
+  return Array.from(new Set(list.map(s => s.trim()).filter(Boolean))).join(', ');
+};

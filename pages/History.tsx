@@ -3,7 +3,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getMatchHistory, isDemoMode } from '../services/sheetsService';
 import { HistoricalMatch, Edition } from '../types';
-import { getEditionRules, capRoundSecondary } from '../constants';
+import { getEditionRules, capRoundPrimary, capRoundSecondary, getPrimaryMissionForDisposition } from '../constants';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
 import { EditionSwitch } from '../components/ui/EditionSwitch';
@@ -17,7 +17,7 @@ const getScore = (m: HistoricalMatch, p: 'p1' | 'p2') => {
   const brBonus = rules.supportsBattleReady && (p === 'p1' ? m.p1BattleReady : m.p2BattleReady) ? 10 : 0;
 
   if (m.rawRounds && m.rawRounds.length > 0) {
-      const prim = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].primary)||0), 0);
+      const prim = m.rawRounds.reduce((acc, r) => acc + capRoundPrimary(Number(r[p].primary)||0, edition), 0);
       const sec = m.rawRounds.reduce((acc, r) => acc + capRoundSecondary(Number(r[p].secondary)||0, edition), 0);
       const chal = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].challenger)||0), 0);
       return Math.min(rules.primaryCap, prim) + Math.min(rules.secondaryCap, sec) + chal + brBonus;
@@ -57,8 +57,8 @@ export const History: React.FC = () => {
       } else {
         // Filter out any rows that are actually headers (e.g. "Player 1")
         const validMatches = data.filter(m => {
-          const p1 = m.player1?.trim().toLowerCase();
-          const p2 = m.player2?.trim().toLowerCase();
+          const p1 = String(m.player1 ?? '').trim().toLowerCase();
+          const p2 = String(m.player2 ?? '').trim().toLowerCase();
           if (!p1 || !p2) return false;
           // Check for common header values
           const invalidNames = ['player 1', 'player 2', 'name', 'player name', 'player', 'p1', 'p2'];
@@ -205,7 +205,7 @@ export const History: React.FC = () => {
           if (idx >= 5) return; 
           const isP1 = m.player1 === selectedPlayer;
           const pData = isP1 ? r.p1 : r.p2;
-          totals[idx].primary += Number(pData.primary) || 0;
+          totals[idx].primary += capRoundPrimary(Number(pData.primary) || 0, m.edition || '10th');
           totals[idx].secondary += capRoundSecondary(Number(pData.secondary) || 0, m.edition || '10th');
           totals[idx].challenger += Number(pData.challenger) || 0;
         });
@@ -250,11 +250,11 @@ export const History: React.FC = () => {
     let p2PrimSum = 0, p2SecSum = 0, p2ChalSum = 0;
     
     const data = m.rawRounds.map(r => {
-       p1PrimSum += (Number(r.p1.primary)||0);
+       p1PrimSum += capRoundPrimary(Number(r.p1.primary)||0, m.edition);
        p1SecSum += capRoundSecondary(Number(r.p1.secondary)||0, m.edition);
        p1ChalSum += (Number(r.p1.challenger)||0);
 
-       p2PrimSum += (Number(r.p2.primary)||0);
+       p2PrimSum += capRoundPrimary(Number(r.p2.primary)||0, m.edition);
        p2SecSum += capRoundSecondary(Number(r.p2.secondary)||0, m.edition);
        p2ChalSum += (Number(r.p2.challenger)||0);
        
@@ -268,7 +268,13 @@ export const History: React.FC = () => {
   }, [editionMatches, selectedGameId]);
 
   const allPlayers = Array.from(new Set(editionMatches.flatMap(m => [m.player1, m.player2]))).sort();
-  const allGameOptions = editionMatches.map(m => ({ label: `${m.date.split('T')[0]} [${m.edition || '10th'}]: ${m.player1} vs ${m.player2}`, value: String(m.id) }));
+  const allGameOptions = editionMatches.map(m => {
+    const dateLabel = m.date ? String(m.date).split('T')[0] : 'Unknown';
+    return {
+      label: `${dateLabel} [${m.edition || '10th'}]: ${m.player1} vs ${m.player2}`,
+      value: String(m.id)
+    };
+  });
 
   // --- SCORECARD COMPONENT ---
   const ScorecardModal: React.FC<{ match: HistoricalMatch; onClose: () => void }> = ({ match, onClose }) => {
@@ -380,11 +386,17 @@ export const History: React.FC = () => {
 
     const renderPlayerSection = (player: string, army: string, detach: string | undefined, type: 'p1'|'p2', cpData: number[]) => {
        const rounds = match.rawRounds || [];
-       const primaryScores = rounds.map(r => Number(r[type].primary)||0);
+       const primaryScores = rounds.map(r => capRoundPrimary(Number(r[type].primary)||0, match.edition));
        const challScores = rounds.map(r => Number(r[type].challenger)||0);
        const score = type === 'p1' ? s1Total : s2Total;
        const isWinner = winner === player;
        const role = type === 'p1' ? (match.p1Role || 'Attacker') : (match.p2Role || 'Defender');
+       const ownFd = type === 'p1' ? match.p1ForceDisposition : match.p2ForceDisposition;
+       const oppFd = type === 'p1' ? match.p2ForceDisposition : match.p1ForceDisposition;
+       const playerPrimaryLabel =
+         (type === 'p1' ? match.p1PrimaryMission : match.p2PrimaryMission) ||
+         getPrimaryMissionForDisposition(ownFd, oppFd) ||
+         match.mission;
        const rules = getEditionRules(match.edition);
        const isBr = rules.supportsBattleReady && (type === 'p1' ? match.p1BattleReady : match.p2BattleReady);
 
@@ -396,6 +408,7 @@ export const History: React.FC = () => {
                  <div className="text-xs text-slate-400">
                    {role} · {army}
                    {detach && ` · ${detach}`}
+                   {ownFd && ` · ${ownFd}`}
                    {isBr && ' · Battle Ready +10'}
                  </div>
                </div>
@@ -409,7 +422,7 @@ export const History: React.FC = () => {
                   {[1,2,3,4,5].map(r => <div key={r} className="p-2.5 text-center font-mono">R{r}</div>)}
                   <div className="p-2.5 text-center">Total</div>
                </div>
-               <ScoreRow label={match.mission} data={primaryScores} type={type} />
+               <ScoreRow label={playerPrimaryLabel} data={primaryScores} type={type} />
                {(type === 'p1' ? p1Secondaries : p2Secondaries).map(m => (
                   <SecondaryRow key={m} mission={m} type={type} />
                ))}
@@ -523,18 +536,18 @@ export const History: React.FC = () => {
     <div className="min-h-screen bg-war-dark text-slate-100 pb-16">
       {selectedMatch && <ScorecardModal match={selectedMatch} onClose={() => setSelectedMatch(null)} />}
 
-      <header className="sticky top-0 z-30 h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 min-h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
-              BATTLE<span className="text-war-red">STATS</span>
+              BATTLE<span className="text-war-red">LOGS</span>
             </h1>
             <span className="hidden sm:inline-block text-[11px] font-mono text-slate-500 whitespace-nowrap">
               {isDemoMode() ? 'DEMO' : 'SHEETS'}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <EditionSwitch value={editionFilter} onChange={setEditionFilter} includeAll compact />
             <button
               type="button"
@@ -857,7 +870,7 @@ export const History: React.FC = () => {
                          <div className={`flex-1 text-center min-w-0 ${s1 > s2 ? 'text-emerald-400' : 'text-slate-300'}`}>
                             <div className="text-sm font-semibold truncate">{m.player1}</div>
                             <div className="text-xs text-slate-400 truncate mt-0.5">
-                              {m.p1Role ? `${m.p1Role} · ` : ''}{m.army1}
+                              {m.p1Role ? `${m.p1Role} · ` : ''}{m.army1}{m.p1ForceDisposition ? ` · ${m.p1ForceDisposition}` : ''}
                             </div>
                             <div className="text-2xl font-display font-bold tabular-nums mt-1">{s1}</div>
                          </div>
@@ -865,7 +878,7 @@ export const History: React.FC = () => {
                          <div className={`flex-1 text-center min-w-0 ${s2 > s1 ? 'text-emerald-400' : 'text-slate-300'}`}>
                             <div className="text-sm font-semibold truncate">{m.player2}</div>
                             <div className="text-xs text-slate-400 truncate mt-0.5">
-                              {m.p2Role ? `${m.p2Role} · ` : ''}{m.army2}
+                              {m.p2Role ? `${m.p2Role} · ` : ''}{m.army2}{m.p2ForceDisposition ? ` · ${m.p2ForceDisposition}` : ''}
                             </div>
                             <div className="text-2xl font-display font-bold tabular-nums mt-1">{s2}</div>
                          </div>

@@ -5,12 +5,18 @@ import {
   MISSIONS,
   PLAYERS,
   DETACHMENT_STRATAGEMS,
+  FORCE_DISPOSITIONS,
+  FORCE_DISPOSITION_DESCRIPTIONS,
+  getPrimaryMissionForDisposition,
   getPreferredEdition,
   setPreferredEdition,
   getEditionRules,
-  capRoundSecondary
+  capRoundPrimary,
+  capRoundSecondary,
+  parseDetachments,
+  formatDetachments
 } from '../constants';
-import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData } from '../types';
+import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData, ForceDisposition } from '../types';
 import { submitMatchData, isDemoMode } from '../services/sheetsService';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
@@ -31,6 +37,8 @@ const buildInitialState = (edition?: Edition): MatchState => ({
   army2: '',
   detachmentP1: '',
   detachmentP2: '',
+  p1ForceDisposition: undefined,
+  p2ForceDisposition: undefined,
   p1Role: 'Attacker',
   p2Role: 'Defender',
   p1BattleReady: false,
@@ -104,6 +112,8 @@ export const MatchLogger: React.FC = () => {
         army2: m.army2,
         detachmentP1: m.detachment1 || '',
         detachmentP2: m.detachment2 || '',
+        p1ForceDisposition: m.p1ForceDisposition,
+        p2ForceDisposition: m.p2ForceDisposition,
         p1Role: m.p1Role || 'Attacker',
         p2Role: m.p2Role || 'Defender',
         p1BattleReady: !!m.p1BattleReady,
@@ -182,8 +192,15 @@ export const MatchLogger: React.FC = () => {
 
     let clearedItemsCount = 0;
 
-    const sanitizePlayer = (p: PlayerRoundData, detachmentName: string): PlayerRoundData => {
-      const detachmentNames = new Set((DETACHMENT_STRATAGEMS[detachmentName] || []).map(s => s.name));
+    const sanitizePlayer = (p: PlayerRoundData, detachmentRaw: string): PlayerRoundData => {
+      const detachmentNames = new Set<string>();
+      const selectedDets =
+        nextEdition === '10th'
+          ? parseDetachments(detachmentRaw).slice(0, 1)
+          : parseDetachments(detachmentRaw);
+      selectedDets.forEach(det => {
+        (DETACHMENT_STRATAGEMS[det] || []).forEach(s => detachmentNames.add(s.name));
+      });
       const next = { ...p };
 
       if (next.secondary1_name && !validSecondaries.has(next.secondary1_name)) {
@@ -220,15 +237,35 @@ export const MatchLogger: React.FC = () => {
       return next;
     };
 
-    setMatchData(prev => ({
-      ...prev,
-      edition: nextEdition,
-      rounds: prev.rounds.map(r => ({
-        ...r,
-        p1: sanitizePlayer(r.p1, prev.detachmentP1),
-        p2: sanitizePlayer(r.p2, prev.detachmentP2)
-      }))
-    }));
+    setMatchData(prev => {
+      const nextPrimaryMission =
+        nextEdition === '10th'
+          ? MISSIONS.includes(prev.primaryMission)
+            ? prev.primaryMission
+            : ''
+          : prev.p1ForceDisposition && prev.p2ForceDisposition
+            ? getPrimaryMissionForDisposition(prev.p1ForceDisposition, prev.p2ForceDisposition)
+            : '';
+
+      return {
+        ...prev,
+        edition: nextEdition,
+        primaryMission: nextPrimaryMission,
+        detachmentP1:
+          nextEdition === '10th'
+            ? formatDetachments(parseDetachments(prev.detachmentP1).slice(0, 1))
+            : prev.detachmentP1,
+        detachmentP2:
+          nextEdition === '10th'
+            ? formatDetachments(parseDetachments(prev.detachmentP2).slice(0, 1))
+            : prev.detachmentP2,
+        rounds: prev.rounds.map(r => ({
+          ...r,
+          p1: sanitizePlayer(r.p1, prev.detachmentP1),
+          p2: sanitizePlayer(r.p2, prev.detachmentP2)
+        }))
+      };
+    });
 
     if (clearedItemsCount > 0) {
       setEditionSwitchNotice(
@@ -307,7 +344,7 @@ export const MatchLogger: React.FC = () => {
 
     for (let i = 0; i < roundNum - 1; i++) {
       const r = matchData.rounds[i][player];
-      primary += r.primary;
+      primary += capRoundPrimary(r.primary, matchData.edition);
       const rawRoundSec = r.secondary1_pts + r.secondary2_pts + (r.secondary3_pts || 0);
       secondary += capRoundSecondary(rawRoundSec, matchData.edition);
 
@@ -325,11 +362,11 @@ export const MatchLogger: React.FC = () => {
     let p2Prim = 0, p2Sec = 0, p2Chal = 0;
 
     matchData.rounds.forEach(r => {
-      p1Prim += r.p1.primary;
+      p1Prim += capRoundPrimary(r.p1.primary, matchData.edition);
       p1Sec += capRoundSecondary(r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0), matchData.edition);
       p1Chal += r.p1.challenger;
 
-      p2Prim += r.p2.primary;
+      p2Prim += capRoundPrimary(r.p2.primary, matchData.edition);
       p2Sec += capRoundSecondary(r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0), matchData.edition);
       p2Chal += r.p2.challenger;
     });
@@ -398,10 +435,76 @@ export const MatchLogger: React.FC = () => {
   const armyOptions = Object.keys(ARMY_DATA).map(k => ({ label: k, value: k }));
   const playerOptions = PLAYERS.map(p => ({ label: p, value: p }));
   const missionOptions = MISSIONS.map(m => ({ label: m, value: m }));
+  const forceDispositionOptions = FORCE_DISPOSITIONS.map(fd => ({
+    label: `${fd} — ${FORCE_DISPOSITION_DESCRIPTIONS[fd]}`,
+    value: fd
+  }));
 
   const getDetachments = (armyName: string) => {
     return (ARMY_DATA[armyName]?.detachments || []).map(d => ({ label: d, value: d }));
   };
+
+  const handleFactionChange = (player: 'p1' | 'p2', army: string) => {
+    const validDets = new Set(ARMY_DATA[army]?.detachments || []);
+    setMatchData(prev => {
+      const currentRaw = player === 'p1' ? prev.detachmentP1 : prev.detachmentP2;
+      const kept = formatDetachments(parseDetachments(currentRaw).filter(d => validDets.has(d)));
+      return player === 'p1'
+        ? { ...prev, army1: army, detachmentP1: kept }
+        : { ...prev, army2: army, detachmentP2: kept };
+    });
+  };
+
+  const handleToggleDetachment = (player: 'p1' | 'p2', detName: string) => {
+    setMatchData(prev => {
+      const field = player === 'p1' ? 'detachmentP1' : 'detachmentP2';
+      const current = parseDetachments(prev[field]);
+      const exists = current.includes(detName);
+      const next = exists ? current.filter(d => d !== detName) : [...current, detName];
+      return { ...prev, [field]: formatDetachments(next) };
+    });
+  };
+
+  const handleForceDispositionChange = (player: 'p1' | 'p2', val: string) => {
+    const fd = (val || undefined) as ForceDisposition | undefined;
+    setMatchData(prev => {
+      const nextP1 = player === 'p1' ? fd : prev.p1ForceDisposition;
+      const nextP2 = player === 'p2' ? fd : prev.p2ForceDisposition;
+      const resolvedP1 = getPrimaryMissionForDisposition(nextP1, nextP2);
+      const resolvedP2 = getPrimaryMissionForDisposition(nextP2, nextP1);
+      const combined =
+        resolvedP1 && resolvedP2
+          ? resolvedP1 === resolvedP2
+            ? resolvedP1
+            : `${resolvedP1} / ${resolvedP2}`
+          : '';
+      return {
+        ...prev,
+        p1ForceDisposition: nextP1,
+        p2ForceDisposition: nextP2,
+        primaryMission: prev.edition === '11th' ? combined : prev.primaryMission
+      };
+    });
+  };
+
+  const p1PrimaryMission =
+    matchData.edition === '11th'
+      ? getPrimaryMissionForDisposition(matchData.p1ForceDisposition, matchData.p2ForceDisposition)
+      : matchData.primaryMission;
+
+  const p2PrimaryMission =
+    matchData.edition === '11th'
+      ? getPrimaryMissionForDisposition(matchData.p2ForceDisposition, matchData.p1ForceDisposition)
+      : matchData.primaryMission;
+
+  const roundHeaderMissionLabel =
+    matchData.edition === '11th'
+      ? p1PrimaryMission && p2PrimaryMission
+        ? p1PrimaryMission === p2PrimaryMission
+          ? p1PrimaryMission
+          : `${p1PrimaryMission} / ${p2PrimaryMission}`
+        : 'Select Force Dispositions'
+      : matchData.primaryMission;
 
   const activeRoundNum = typeof activeTab === 'number' ? activeTab : 1;
   const p1Prior = getPriorScores(activeRoundNum, 'p1');
@@ -415,8 +518,8 @@ export const MatchLogger: React.FC = () => {
   return (
     <div className="min-h-screen bg-war-dark text-slate-100 pb-20">
       {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-40 h-14 bg-war-dark/90 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-40 min-h-14 bg-war-dark/90 backdrop-blur-md border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap">
               Battle<span className="text-war-red">Forge</span>
@@ -428,7 +531,7 @@ export const MatchLogger: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <EditionSwitch value={globalEdition} onChange={handleHeaderEditionChange} compact />
             {showResetConfirm ? (
               <div className="flex items-center gap-1">
@@ -449,19 +552,17 @@ export const MatchLogger: React.FC = () => {
               </div>
             ) : (
               <>
-                {!isTournamentMode && (
-                  <button
-                    type="button"
-                    onClick={() => navigate('/history')}
-                    className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
-                  >
-                    Stats
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => navigate('/history')}
+                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                >
+                  History
+                </button>
                 <button
                   type="button"
                   onClick={() => navigate('/tournament')}
-                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
                 >
                   Brackets
                 </button>
@@ -525,7 +626,9 @@ export const MatchLogger: React.FC = () => {
                     Match Setup
                   </h2>
                   <p className="text-xs font-mono tabular-nums text-slate-400 mt-0.5">
-                    {activeRules.label} · Max {activeRules.primaryCap} Primary / {activeRules.secondaryCap} Secondary
+                    {activeRules.label} · Max {activeRules.primaryCap} Primary
+                    {activeRules.roundPrimaryCap ? ` (${activeRules.roundPrimaryCap}/rnd)` : ''} /{' '}
+                    {activeRules.secondaryCap} Secondary
                     {activeRules.roundSecondaryCap ? ` (${activeRules.roundSecondaryCap}/rnd)` : ''}
                     {activeRules.supportsBattleReady ? ' · +10 Battle Ready' : ''}
                   </p>
@@ -557,13 +660,35 @@ export const MatchLogger: React.FC = () => {
                   value={matchData.points}
                   onChange={e => updateSetup('points', parseInt(e.target.value) || 0)}
                 />
-                <Select
-                  label="Primary Mission"
-                  options={missionOptions}
-                  value={matchData.primaryMission}
-                  onChange={e => updateSetup('primaryMission', e.target.value)}
-                  placeholder="Select Mission"
-                />
+                {matchData.edition === '11th' ? (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-slate-400 text-xs font-medium tracking-wide">
+                      Primary Missions (Force Matrix)
+                    </label>
+                    <div className="bg-war-surface/80 border border-white/10 rounded-lg px-3 py-2 min-h-[44px] flex flex-col justify-center text-xs">
+                      {p1PrimaryMission && p2PrimaryMission ? (
+                        <div className="space-y-0.5 leading-snug">
+                          <div className="text-slate-200 truncate">
+                            <span className="text-red-400 font-semibold">P1:</span> {p1PrimaryMission}
+                          </div>
+                          <div className="text-slate-200 truncate">
+                            <span className="text-blue-400 font-semibold">P2:</span> {p2PrimaryMission}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-500">Pick both Force Dispositions below</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <Select
+                    label="Primary Mission"
+                    options={missionOptions}
+                    value={matchData.primaryMission}
+                    onChange={e => updateSetup('primaryMission', e.target.value)}
+                    placeholder="Select Mission"
+                  />
+                )}
                 <Select
                   label="Game Mode"
                   options={[
@@ -631,17 +756,74 @@ export const MatchLogger: React.FC = () => {
                       label="Faction"
                       options={armyOptions}
                       value={matchData.army1}
-                      onChange={e => updateSetup('army1', e.target.value)}
+                      onChange={e => handleFactionChange('p1', e.target.value)}
                       placeholder="Select Faction"
                     />
-                    <Select
-                      label="Detachment"
-                      options={getDetachments(matchData.army1)}
-                      value={matchData.detachmentP1}
-                      onChange={e => updateSetup('detachmentP1', e.target.value)}
-                      placeholder="Select Detachment"
-                      disabled={!matchData.army1}
-                    />
+                    {matchData.edition === '11th' ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-slate-400 text-xs font-medium tracking-wide">
+                            Detachments (Multiple Allowed)
+                          </label>
+                          {parseDetachments(matchData.detachmentP1).length > 0 && (
+                            <span className="text-[11px] font-mono tabular-nums text-slate-300">
+                              {parseDetachments(matchData.detachmentP1).length} selected
+                            </span>
+                          )}
+                        </div>
+                        {!matchData.army1 ? (
+                          <div className="bg-war-surface/50 border border-white/10 rounded-lg px-3 py-2.5 min-h-[44px] flex items-center text-xs text-slate-500">
+                            Select a faction first
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-war-surface/60 border border-white/10 rounded-xl p-2 max-h-44 overflow-y-auto">
+                            {(ARMY_DATA[matchData.army1]?.detachments || []).map(det => {
+                              const selected = parseDetachments(matchData.detachmentP1).includes(det);
+                              return (
+                                <button
+                                  key={det}
+                                  type="button"
+                                  onClick={() => handleToggleDetachment('p1', det)}
+                                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-left text-xs font-medium border transition-colors ${
+                                    selected
+                                      ? 'bg-war-red/20 border-war-red/70 text-white'
+                                      : 'bg-war-panel border-white/10 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {det}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <Select
+                        label="Detachment"
+                        options={getDetachments(matchData.army1)}
+                        value={parseDetachments(matchData.detachmentP1)[0] || ''}
+                        onChange={e => updateSetup('detachmentP1', e.target.value)}
+                        placeholder="Select Detachment"
+                        disabled={!matchData.army1}
+                      />
+                    )}
+                    {matchData.edition === '11th' && (
+                      <div className="space-y-1.5">
+                        <Select
+                          label="Force Disposition"
+                          options={forceDispositionOptions}
+                          value={matchData.p1ForceDisposition || ''}
+                          onChange={e => handleForceDispositionChange('p1', e.target.value)}
+                          placeholder="Select Force Disposition"
+                        />
+                        {p1PrimaryMission && (
+                          <div className="text-xs text-slate-300 bg-war-panel border border-white/10 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Primary Mission</span>
+                            <span className="font-semibold text-white truncate">{p1PrimaryMission}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {activeRules.supportsBattleReady && (
                       <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 cursor-pointer min-h-[44px]">
                         <span className="text-xs font-medium text-slate-300">Battle Ready (+10 VP)</span>
@@ -695,17 +877,74 @@ export const MatchLogger: React.FC = () => {
                       label="Faction"
                       options={armyOptions}
                       value={matchData.army2}
-                      onChange={e => updateSetup('army2', e.target.value)}
+                      onChange={e => handleFactionChange('p2', e.target.value)}
                       placeholder="Select Faction"
                     />
-                    <Select
-                      label="Detachment"
-                      options={getDetachments(matchData.army2)}
-                      value={matchData.detachmentP2}
-                      onChange={e => updateSetup('detachmentP2', e.target.value)}
-                      placeholder="Select Detachment"
-                      disabled={!matchData.army2}
-                    />
+                    {matchData.edition === '11th' ? (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-slate-400 text-xs font-medium tracking-wide">
+                            Detachments (Multiple Allowed)
+                          </label>
+                          {parseDetachments(matchData.detachmentP2).length > 0 && (
+                            <span className="text-[11px] font-mono tabular-nums text-slate-300">
+                              {parseDetachments(matchData.detachmentP2).length} selected
+                            </span>
+                          )}
+                        </div>
+                        {!matchData.army2 ? (
+                          <div className="bg-war-surface/50 border border-white/10 rounded-lg px-3 py-2.5 min-h-[44px] flex items-center text-xs text-slate-500">
+                            Select a faction first
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-war-surface/60 border border-white/10 rounded-xl p-2 max-h-44 overflow-y-auto">
+                            {(ARMY_DATA[matchData.army2]?.detachments || []).map(det => {
+                              const selected = parseDetachments(matchData.detachmentP2).includes(det);
+                              return (
+                                <button
+                                  key={det}
+                                  type="button"
+                                  onClick={() => handleToggleDetachment('p2', det)}
+                                  className={`min-h-[38px] px-2.5 py-1.5 rounded-lg text-left text-xs font-medium border transition-colors ${
+                                    selected
+                                      ? 'bg-blue-500/20 border-blue-500/70 text-white'
+                                      : 'bg-war-panel border-white/10 text-slate-300 hover:text-white'
+                                  }`}
+                                >
+                                  {det}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <Select
+                        label="Detachment"
+                        options={getDetachments(matchData.army2)}
+                        value={parseDetachments(matchData.detachmentP2)[0] || ''}
+                        onChange={e => updateSetup('detachmentP2', e.target.value)}
+                        placeholder="Select Detachment"
+                        disabled={!matchData.army2}
+                      />
+                    )}
+                    {matchData.edition === '11th' && (
+                      <div className="space-y-1.5">
+                        <Select
+                          label="Force Disposition"
+                          options={forceDispositionOptions}
+                          value={matchData.p2ForceDisposition || ''}
+                          onChange={e => handleForceDispositionChange('p2', e.target.value)}
+                          placeholder="Select Force Disposition"
+                        />
+                        {p2PrimaryMission && (
+                          <div className="text-xs text-slate-300 bg-war-panel border border-white/10 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                            <span className="text-slate-400">Primary Mission</span>
+                            <span className="font-semibold text-white truncate">{p2PrimaryMission}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {activeRules.supportsBattleReady && (
                       <label className="flex items-center justify-between gap-2 pt-2 border-t border-white/10 cursor-pointer min-h-[44px]">
                         <span className="text-xs font-medium text-slate-300">Battle Ready (+10 VP)</span>
@@ -738,7 +977,7 @@ export const MatchLogger: React.FC = () => {
                 Round {activeTab}
               </h2>
               <span className="text-xs font-mono text-slate-400 truncate">
-                {matchData.edition} Edition{matchData.primaryMission ? ` · ${matchData.primaryMission}` : ''}
+                {matchData.edition} Edition{roundHeaderMissionLabel ? ` · ${roundHeaderMissionLabel}` : ''}
               </span>
             </div>
 
@@ -806,7 +1045,9 @@ export const MatchLogger: React.FC = () => {
                   armyData={ARMY_DATA[matchData.army1]}
                   detachmentName={matchData.detachmentP1}
                   roundNumber={activeTab}
-                  primaryMission={matchData.primaryMission}
+                  primaryMission={p1PrimaryMission}
+                  forceDisposition={matchData.p1ForceDisposition}
+                  opponentDisposition={matchData.p2ForceDisposition}
                   onChange={d => updateRound(activeTab - 1, 'p1', d)}
                   startingCp={getStartCpForRound(activeTab, 'p1')}
                   priorPrimary={p1Prior.primary}
@@ -826,7 +1067,9 @@ export const MatchLogger: React.FC = () => {
                   armyData={ARMY_DATA[matchData.army2]}
                   detachmentName={matchData.detachmentP2}
                   roundNumber={activeTab}
-                  primaryMission={matchData.primaryMission}
+                  primaryMission={p2PrimaryMission}
+                  forceDisposition={matchData.p2ForceDisposition}
+                  opponentDisposition={matchData.p1ForceDisposition}
                   onChange={d => updateRound(activeTab - 1, 'p2', d)}
                   startingCp={getStartCpForRound(activeTab, 'p2')}
                   priorPrimary={p2Prior.primary}

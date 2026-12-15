@@ -1,5 +1,11 @@
-import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole } from '../types';
-import { getEditionRules, capRoundSecondary } from '../constants';
+import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole, ForceDisposition } from '../types';
+import {
+  getEditionRules,
+  capRoundPrimary,
+  capRoundSecondary,
+  FORCE_DISPOSITIONS,
+  getPrimaryMissionForDisposition
+} from '../constants';
 
 // Get the current configured Script URL or fallback to default
 export const getGoogleScriptURL = (): string => {
@@ -36,8 +42,32 @@ export const isOnline = (): boolean => {
 };
 
 // --- Helper: Pack MatchState to flatData for Google Apps Script ---
+const resolveMatchPrimaryLabels = (matchState: MatchState) => {
+  const edition: Edition = matchState.edition || '10th';
+  if (edition === '11th' && matchState.p1ForceDisposition && matchState.p2ForceDisposition) {
+    const p1PrimaryMission = getPrimaryMissionForDisposition(
+      matchState.p1ForceDisposition,
+      matchState.p2ForceDisposition
+    );
+    const p2PrimaryMission = getPrimaryMissionForDisposition(
+      matchState.p2ForceDisposition,
+      matchState.p1ForceDisposition
+    );
+    const combinedMission =
+      p1PrimaryMission === p2PrimaryMission
+        ? p1PrimaryMission
+        : `${p1PrimaryMission} / ${p2PrimaryMission}`;
+    return { p1PrimaryMission, p2PrimaryMission, combinedMission };
+  }
+  return {
+    p1PrimaryMission: matchState.primaryMission || '',
+    p2PrimaryMission: matchState.primaryMission || '',
+    combinedMission: matchState.primaryMission || ''
+  };
+};
+
 const transformMatchToFlatData = (matchState: MatchState) => {
-  let missionField = matchState.primaryMission;
+  const { combinedMission } = resolveMatchPrimaryLabels(matchState);
   const tags = [];
   if (matchState.tournamentId) {
     tags.push(`TID:${matchState.tournamentId}`);
@@ -49,9 +79,11 @@ const transformMatchToFlatData = (matchState: MatchState) => {
   tags.push(`ED:${matchState.edition || '10th'}`);
   if (matchState.p1Role) tags.push(`P1R:${matchState.p1Role}`);
   if (matchState.p2Role) tags.push(`P2R:${matchState.p2Role}`);
+  if (matchState.p1ForceDisposition) tags.push(`P1FD:${matchState.p1ForceDisposition}`);
+  if (matchState.p2ForceDisposition) tags.push(`P2FD:${matchState.p2ForceDisposition}`);
   if (matchState.p1BattleReady) tags.push(`BR1:1`);
   if (matchState.p2BattleReady) tags.push(`BR2:1`);
-  missionField = `${matchState.primaryMission} [${tags.join('|')}]`;
+  const missionField = `${combinedMission} [${tags.join('|')}]`.trim();
 
   const flatData: any = {
     points: matchState.points,
@@ -125,14 +157,16 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
   const rawRounds: HistoricalRoundData[] = matchState.rounds.map(r => {
     const p1RawRoundSec = r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0);
     const p2RawRoundSec = r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0);
+    const p1RoundPrim = capRoundPrimary(r.p1.primary, edition);
+    const p2RoundPrim = capRoundPrimary(r.p2.primary, edition);
     const p1RoundSec = capRoundSecondary(p1RawRoundSec, edition);
     const p2RoundSec = capRoundSecondary(p2RawRoundSec, edition);
 
-    p1Prim += r.p1.primary;
+    p1Prim += p1RoundPrim;
     p1Sec += p1RoundSec;
     p1Chal += r.p1.challenger;
 
-    p2Prim += r.p2.primary;
+    p2Prim += p2RoundPrim;
     p2Sec += p2RoundSec;
     p2Chal += r.p2.challenger;
 
@@ -147,7 +181,7 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     return {
       round: r.roundNumber,
       p1: {
-        primary: r.p1.primary,
+        primary: p1RoundPrim,
         secondary1Name: r.p1.secondary1_name,
         secondary1Pts: r.p1.secondary1_pts,
         secondary1Discarded: r.p1.secondary1_discarded,
@@ -162,7 +196,7 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
         cpUsed: r.p1.cpUsed
       },
       p2: {
-        primary: r.p2.primary,
+        primary: p2RoundPrim,
         secondary1Name: r.p2.secondary1_name,
         secondary1Pts: r.p2.secondary1_pts,
         secondary1Discarded: r.p2.secondary1_discarded,
@@ -185,6 +219,8 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
   const p1Score = Math.min(rules.primaryCap, p1Prim) + Math.min(rules.secondaryCap, p1Sec) + p1Chal + p1BattleReadyPts;
   const p2Score = Math.min(rules.primaryCap, p2Prim) + Math.min(rules.secondaryCap, p2Sec) + p2Chal + p2BattleReadyPts;
 
+  const { p1PrimaryMission, p2PrimaryMission, combinedMission } = resolveMatchPrimaryLabels(matchState);
+
   return {
     id: 'local-' + Date.now(),
     date: new Date().toLocaleDateString('en-CA'), // YYYY-MM-DD local format
@@ -193,14 +229,18 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     player1: matchState.player1,
     army1: matchState.army1,
     detachment1: matchState.detachmentP1 || '',
+    p1ForceDisposition: matchState.p1ForceDisposition,
+    p1PrimaryMission,
     p1Role: matchState.p1Role || 'Attacker',
     p1BattleReady: !!matchState.p1BattleReady,
     player2: matchState.player2,
     army2: matchState.army2,
     detachment2: matchState.detachmentP2 || '',
+    p2ForceDisposition: matchState.p2ForceDisposition,
+    p2PrimaryMission,
     p2Role: matchState.p2Role || 'Defender',
     p2BattleReady: !!matchState.p2BattleReady,
-    mission: matchState.primaryMission,
+    mission: combinedMission,
     p1Score,
     p2Score,
     gameMode: matchState.gameMode,
@@ -305,11 +345,13 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
       let edition: Edition = m.edition === '11th' ? '11th' : '10th';
       let p1Role: PlayerRole | undefined = undefined;
       let p2Role: PlayerRole | undefined = undefined;
+      let p1ForceDisposition: ForceDisposition | undefined = undefined;
+      let p2ForceDisposition: ForceDisposition | undefined = undefined;
       let p1BattleReady = false;
       let p2BattleReady = false;
-      let cleanMission = m.mission;
+      let cleanMission = String(m.mission ?? '');
 
-      const metaMatch = m.mission && m.mission.match(/\[(.*?)\]/);
+      const metaMatch = cleanMission.match(/\[(.*?)\]/);
       if (metaMatch) {
         const tagContent = metaMatch[1];
         const parts = tagContent.split('|');
@@ -331,10 +373,31 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
             const roleVal = part.replace('P2R:', '');
             if (roleVal === 'Attacker' || roleVal === 'Defender') p2Role = roleVal;
           }
+          if (part.startsWith('P1FD:')) {
+            const fdVal = part.replace('P1FD:', '') as ForceDisposition;
+            if (FORCE_DISPOSITIONS.includes(fdVal)) p1ForceDisposition = fdVal;
+          }
+          if (part.startsWith('P2FD:')) {
+            const fdVal = part.replace('P2FD:', '') as ForceDisposition;
+            if (FORCE_DISPOSITIONS.includes(fdVal)) p2ForceDisposition = fdVal;
+          }
           if (part === 'BR1:1') p1BattleReady = true;
           if (part === 'BR2:1') p2BattleReady = true;
         });
-        cleanMission = m.mission.replace(/\[.*?\]/, '').trim();
+        cleanMission = cleanMission.replace(/\[.*?\]/, '').trim();
+      }
+
+      let p1PrimaryMission: string | undefined = undefined;
+      let p2PrimaryMission: string | undefined = undefined;
+      if (edition === '11th' && p1ForceDisposition && p2ForceDisposition) {
+        p1PrimaryMission = getPrimaryMissionForDisposition(p1ForceDisposition, p2ForceDisposition);
+        p2PrimaryMission = getPrimaryMissionForDisposition(p2ForceDisposition, p1ForceDisposition);
+        if (!cleanMission) {
+          cleanMission =
+            p1PrimaryMission === p2PrimaryMission
+              ? p1PrimaryMission
+              : `${p1PrimaryMission} / ${p2PrimaryMission}`;
+        }
       }
 
       return {
@@ -343,9 +406,13 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         edition,
         p1Role,
         p2Role,
+        p1ForceDisposition,
+        p2ForceDisposition,
+        p1PrimaryMission,
+        p2PrimaryMission,
         p1BattleReady,
         p2BattleReady,
-        mission: cleanMission, 
+        mission: cleanMission,
         tournamentId,
         bracketMatchId,
         roundIndex,

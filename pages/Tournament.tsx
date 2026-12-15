@@ -656,8 +656,8 @@ export const TournamentHub: React.FC = () => {
         </div>
       )}
 
-      <header className="sticky top-0 z-30 h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
-        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 min-h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
               TOURNAMENT<span className="text-war-red">HUB</span>
@@ -666,7 +666,7 @@ export const TournamentHub: React.FC = () => {
               {isDemoMode() ? 'DEMO' : 'SHEETS'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <EditionSwitch
               value={globalEdition}
               onChange={(ed: Edition) => {
@@ -692,6 +692,13 @@ export const TournamentHub: React.FC = () => {
                 &larr; Brackets
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => navigate('/history')}
+              className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+            >
+              History
+            </button>
             <button
               type="button"
               onClick={() => navigate('/')}

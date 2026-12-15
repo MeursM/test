@@ -1,9 +1,18 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole } from '../types';
-import { DETACHMENT_STRATAGEMS, PRIMARY_SCORING, getEditionRules, capRoundSecondary } from '../constants';
+import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole, ForceDisposition } from '../types';
+import {
+  DETACHMENT_STRATAGEMS,
+  PRIMARY_SCORING,
+  ELEVENTH_PRIMARY_RULE,
+  PRIMARY_MISSION_NOTES_11TH,
+  getEditionRules,
+  capRoundPrimary,
+  capRoundSecondary,
+  parseDetachments
+} from '../constants';
 import { Input } from './ui/Input';
 import { Select } from './ui/Select';
-import { ChevronDown, Check, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, Search, X } from 'lucide-react';
 
 interface RoundInputProps {
   edition: Edition;
@@ -15,6 +24,8 @@ interface RoundInputProps {
   detachmentName: string;
   roundNumber: number;
   primaryMission: string;
+  forceDisposition?: ForceDisposition;
+  opponentDisposition?: ForceDisposition;
   onChange: (newData: PlayerRoundData) => void;
   isPlayer2?: boolean;
   startingCp: number;
@@ -23,34 +34,18 @@ interface RoundInputProps {
   scoredSecondaries: string[];
 }
 
+type ActiveModal = null | 'primary' | 'secondary1' | 'secondary2' | 'secondary3' | 'stratagems';
+
 const ScoreControl: React.FC<{
-  label: string;
   value: number;
   rule: ScoringRule;
-  onChange: (val: number) => void;
-}> = ({ label, value, rule, onChange }) => {
-  const [manualSelection, setManualSelection] = useState<Map<number, number[]> | null>(null);
-
-  useEffect(() => {
-    if (manualSelection) {
-      let sum = 0;
-      const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
-      manualSelection.forEach((indices, gIdx) => {
-        if (groups[gIdx]) {
-          let gSum = 0;
-          indices.forEach(i => (gSum += groups[gIdx].buttons[i]));
-          if (groups[gIdx].max && gSum > groups[gIdx].max!) gSum = groups[gIdx].max!;
-          sum += gSum;
-        }
-      });
-      if (rule.max && sum > rule.max) sum = rule.max;
-
-      if (sum !== value) {
-        setManualSelection(null);
-      }
-    }
-  }, [value, rule, manualSelection]);
-
+  picks?: number[];
+  additiveSelections?: Record<string, number[]>;
+  onChange: (
+    val: number,
+    meta?: { picks?: number[]; additiveSelections?: Record<string, number[]> }
+  ) => void;
+}> = ({ value, rule, picks, additiveSelections, onChange }) => {
   const handleInc = (delta: number) => {
     const next = value + delta;
     if (next < 0) return;
@@ -59,8 +54,20 @@ const ScoreControl: React.FC<{
   };
 
   const activeIndices = useMemo<Map<number, number[]>>(() => {
-    if (manualSelection) return manualSelection;
     if (rule.type !== 'additive') return new Map<number, number[]>();
+
+    if (additiveSelections !== undefined) {
+      const persisted = new Map<number, number[]>();
+      Object.entries(additiveSelections).forEach(([k, v]) => {
+        const idx = Number(k);
+        if (!Number.isNaN(idx) && Array.isArray(v) && v.length > 0) {
+          persisted.set(idx, v);
+        }
+      });
+      return persisted;
+    }
+
+    if (value <= 0) return new Map<number, number[]>();
 
     const target = value;
     const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
@@ -102,7 +109,7 @@ const ScoreControl: React.FC<{
     };
 
     return solve(0, 0, new Map()) || new Map();
-  }, [value, rule, manualSelection]);
+  }, [value, rule, additiveSelections]);
 
   const handleAdditiveToggle = (groupIndex: number, buttonIndex: number, isActive: boolean) => {
     const groups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
@@ -115,80 +122,196 @@ const ScoreControl: React.FC<{
     } else {
       currentGroupIndices.push(buttonIndex);
     }
-    nextState.set(groupIndex, currentGroupIndices);
+    if (currentGroupIndices.length > 0) {
+      nextState.set(groupIndex, currentGroupIndices);
+    } else {
+      nextState.delete(groupIndex);
+    }
 
     let totalScore = 0;
+    const nextRecord: Record<string, number[]> = {};
     nextState.forEach((indices, gIdx) => {
       const grp = groups[gIdx];
+      if (!grp) return;
+      nextRecord[String(gIdx)] = indices;
       let groupSum = 0;
-      indices.forEach(i => (groupSum += grp.buttons[i]));
+      indices.forEach(i => {
+        if (grp.buttons[i] !== undefined) groupSum += grp.buttons[i];
+      });
       if (grp.max && groupSum > grp.max) groupSum = grp.max;
       totalScore += groupSum;
     });
 
     if (rule.max && totalScore > rule.max) totalScore = rule.max;
 
-    setManualSelection(nextState);
-    onChange(totalScore);
+    onChange(totalScore, { additiveSelections: nextRecord });
   };
 
   const renderGroups = rule.groups || (rule.buttons ? [{ buttons: rule.buttons }] : []);
+  const quickPicks = picks || [];
+  const quickPicksSum = quickPicks.reduce((sum, p) => sum + p, 0);
+  const quickPicksCappedSum = rule.max !== undefined ? Math.min(rule.max, quickPicksSum) : quickPicksSum;
+  const quickAdjustment = value - quickPicksCappedSum;
+
+  const additiveSummaryItems = useMemo(() => {
+    if (rule.type !== 'additive') return [];
+    const items: { gIdx: number; bIdx: number; groupLabel?: string; pts: number }[] = [];
+    renderGroups.forEach((grp, gIdx) => {
+      const selected = activeIndices.get(gIdx) || [];
+      selected.forEach(bIdx => {
+        const pts = grp.buttons[bIdx];
+        if (pts !== undefined) {
+          items.push({ gIdx, bIdx, groupLabel: grp.label, pts });
+        }
+      });
+    });
+    return items;
+  }, [rule.type, renderGroups, activeIndices]);
+
+  const selectedTierLabel =
+    rule.optionLabels?.[value] || (value === 0 ? 'Condition not met (0 VP)' : `Score ${value} VP`);
 
   return (
-    <div className="flex flex-col gap-2 w-full">
-      <div className="flex justify-between items-baseline">
-        <span className="text-slate-300 text-xs font-medium">{label}</span>
-        {rule.type === 'additive' && (
-          <span className="text-white font-mono tabular-nums font-semibold text-sm">
-            {value}
-            {rule.max ? <span className="text-slate-500">/{rule.max}</span> : ''}
-          </span>
-        )}
-      </div>
-
+    <div className="flex flex-col gap-3 w-full">
       {(rule.type === 'tiered' || rule.type === 'fixed') && rule.options && (
-        <div className="flex gap-1.5 flex-wrap">
-          {rule.options.map(opt => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => onChange(opt)}
-              className={`flex-1 py-2 px-2 rounded-lg text-sm font-mono tabular-nums font-semibold border transition-colors min-w-[44px] min-h-[44px] active:scale-[0.98] ${
-                value === opt
-                  ? 'bg-war-red border-war-red text-white'
-                  : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              {opt}
-            </button>
-          ))}
+        <div className="flex flex-col gap-2.5">
+          <div
+            className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs ${
+              value > 0
+                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
+                : 'bg-war-dark/60 border-white/10 text-slate-300'
+            }`}
+          >
+            <span className="truncate">
+              <strong className="font-semibold">Selected:</strong> {selectedTierLabel}
+            </span>
+            <span className="font-mono tabular-nums font-bold shrink-0">
+              {value > 0 ? `+${value} VP` : '0 VP'}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {rule.options.map(opt => {
+              const isSelected = value === opt;
+              const explanation =
+                rule.optionLabels?.[opt] || (opt === 0 ? 'Condition not met (0 VP)' : `Score ${opt} VP`);
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  onClick={() => onChange(opt)}
+                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors active:scale-[0.99] ${
+                    isSelected
+                      ? opt > 0
+                        ? 'bg-emerald-600/15 border-emerald-500 text-white'
+                        : 'bg-white/10 border-white/40 text-white'
+                      : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border ${
+                        isSelected
+                          ? opt > 0
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'bg-slate-200 border-slate-200 text-war-dark'
+                          : 'border-white/25 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-2.5 h-2.5" />
+                    </span>
+                    <span className="text-xs sm:text-sm leading-snug">{explanation}</span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    {isSelected && (
+                      <span
+                        className={`text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded ${
+                          opt > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/15 text-slate-200'
+                        }`}
+                      >
+                        Selected
+                      </span>
+                    )}
+                    <span
+                      className={`font-mono tabular-nums font-bold text-sm ${
+                        isSelected ? 'text-white' : opt > 0 ? 'text-emerald-400' : 'text-slate-400'
+                      }`}
+                    >
+                      {opt > 0 ? `+${opt} VP` : '0 VP'}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
       {rule.type === 'additive' && (
-        <div className="flex flex-col gap-2.5">
-          {renderGroups.map((grp, gIdx) => (
-            <div key={gIdx} className="flex flex-col gap-1.5">
-              {grp.label && (
-                <span className="text-[11px] text-slate-400">
-                  {grp.label} {grp.max ? `(Max ${grp.max})` : ''}
-                </span>
+        <div className="flex flex-col gap-3.5">
+          {(additiveSummaryItems.length > 0 || value > 0) && (
+            <div className="bg-emerald-500/10 border border-emerald-500/35 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-emerald-200">Pressed this round</span>
+                <span className="font-mono tabular-nums text-emerald-300 font-bold">{value} VP</span>
+              </div>
+              {additiveSummaryItems.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {additiveSummaryItems.map(item => (
+                    <button
+                      key={`${item.gIdx}-${item.bIdx}`}
+                      type="button"
+                      onClick={() => handleAdditiveToggle(item.gIdx, item.bIdx, true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600/25 border border-emerald-500/50 text-xs text-white hover:bg-red-500/20 hover:border-red-400/50 transition-colors"
+                      title="Tap to remove"
+                    >
+                      {item.groupLabel && (
+                        <span className="text-emerald-200/80 max-w-[140px] truncate">{item.groupLabel}:</span>
+                      )}
+                      <span className="font-mono tabular-nums font-bold">+{item.pts} VP</span>
+                      <X className="w-3 h-3 text-emerald-200" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-xs text-slate-300 font-mono tabular-nums">
+                  Saved score: {value} VP (tap options below or Clear Points)
+                </div>
               )}
-              <div className="flex flex-wrap gap-1.5">
+            </div>
+          )}
+
+          {renderGroups.map((grp, gIdx) => (
+            <div key={gIdx} className="bg-war-dark/50 border border-white/10 rounded-xl p-3 space-y-2.5">
+              <div className="space-y-0.5">
+                {grp.label && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-white">{grp.label}</span>
+                    {grp.max && (
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400">Max {grp.max} VP</span>
+                    )}
+                  </div>
+                )}
+                {grp.description && (
+                  <p className="text-xs text-slate-400 leading-relaxed">{grp.description}</p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
                 {grp.buttons.map((btn, bIdx) => {
-                  const isActive = activeIndices.get(gIdx)?.includes(bIdx);
+                  const isActive = !!activeIndices.get(gIdx)?.includes(bIdx);
                   return (
                     <button
                       key={bIdx}
                       type="button"
-                      onClick={() => handleAdditiveToggle(gIdx, bIdx, !!isActive)}
-                      className={`min-w-[44px] min-h-[44px] px-3 rounded-lg font-mono tabular-nums font-semibold text-sm transition-colors active:scale-[0.97] border ${
+                      onClick={() => handleAdditiveToggle(gIdx, bIdx, isActive)}
+                      className={`min-w-[68px] min-h-[44px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-sm transition-colors active:scale-[0.97] border inline-flex items-center justify-center gap-1.5 ${
                         isActive
-                          ? 'bg-emerald-600 border-emerald-500 text-white'
-                          : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
+                          ? 'bg-emerald-600 border-emerald-400 text-white'
+                          : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10'
                       }`}
                     >
-                      +{btn}
+                      {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      <span>+{btn} VP</span>
                     </button>
                   );
                 })}
@@ -199,13 +322,10 @@ const ScoreControl: React.FC<{
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => {
-                  setManualSelection(null);
-                  onChange(0);
-                }}
-                className="text-xs text-slate-400 hover:text-war-red transition-colors py-1 px-2"
+                onClick={() => onChange(0, { additiveSelections: {} })}
+                className="text-xs text-slate-400 hover:text-war-red transition-colors py-1.5 px-3"
               >
-                Clear
+                Clear Points
               </button>
             </div>
           )}
@@ -213,24 +333,161 @@ const ScoreControl: React.FC<{
       )}
 
       {rule.type === 'cumulative' && (
-        <div className="flex items-center gap-2 bg-war-surface rounded-lg border border-white/10 p-1">
+        <div className="flex items-center gap-2 bg-war-surface rounded-xl border border-white/10 p-1.5">
           <button
             type="button"
             onClick={() => handleInc(-(rule.increment || 1))}
-            className="w-11 h-11 bg-war-panel rounded-md hover:bg-white/10 text-white font-bold"
+            className="w-11 h-11 bg-war-panel rounded-lg hover:bg-white/10 text-white font-bold"
           >
             -
           </button>
           <div className="flex-1 text-center font-mono tabular-nums font-bold text-white text-lg">
-            {value}
+            {value} VP
           </div>
           <button
             type="button"
             onClick={() => handleInc(rule.increment || 1)}
-            className="w-11 h-11 bg-war-panel rounded-md hover:bg-white/10 text-white font-bold"
+            className="w-11 h-11 bg-war-panel rounded-lg hover:bg-white/10 text-white font-bold"
           >
             +
           </button>
+        </div>
+      )}
+
+      {rule.type === 'quick' && (
+        <div className="flex flex-col gap-2.5">
+          {(quickPicks.length > 0 || value > 0) && (
+            <div className="bg-emerald-500/10 border border-emerald-500/35 rounded-xl p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-emerald-200">Pressed this round</span>
+                <span className="font-mono tabular-nums text-emerald-300 font-bold">
+                  {value}
+                  {rule.max !== undefined ? `/${rule.max}` : ''} VP
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {quickPicks.map((p, idx) => (
+                  <button
+                    key={`${p}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      const nextPicks = quickPicks.filter((_, i) => i !== idx);
+                      const nextPicksSum = nextPicks.reduce((sum, item) => sum + item, 0);
+                      const nextRaw =
+                        nextPicks.length === 0
+                          ? 0
+                          : Math.max(0, nextPicksSum + quickAdjustment);
+                      const nextVal =
+                        rule.max !== undefined ? Math.min(rule.max, nextRaw) : nextRaw;
+                      onChange(nextVal, { picks: nextPicks });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600/25 border border-emerald-500/50 font-mono tabular-nums text-xs font-semibold text-white hover:bg-red-500/20 hover:border-red-400/50 transition-colors"
+                    title="Tap to remove this press"
+                  >
+                    <span>+{p} VP</span>
+                    <X className="w-3 h-3 text-emerald-200" />
+                  </button>
+                ))}
+                {quickAdjustment !== 0 && (
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-war-dark/70 border border-white/15 font-mono tabular-nums text-xs text-slate-300">
+                    {quickPicks.length > 0
+                      ? `${quickAdjustment > 0 ? `+${quickAdjustment}` : quickAdjustment} VP adj`
+                      : `Saved ${value} VP`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2">
+            {(rule.buttons || [1, 2, 3, 4, 5]).map(inc => {
+              const isAtCap = rule.max !== undefined && value >= rule.max;
+              const labelText = rule.optionLabels?.[inc] || `Add ${inc} VP`;
+              const pressCount = quickPicks.filter(p => p === inc).length;
+              const isPressed = pressCount > 0;
+              return (
+                <button
+                  key={inc}
+                  type="button"
+                  disabled={isAtCap}
+                  onClick={() => {
+                    const nextPicks = [...quickPicks, inc];
+                    const next = value + inc;
+                    onChange(rule.max !== undefined ? Math.min(rule.max, next) : next, {
+                      picks: nextPicks
+                    });
+                  }}
+                  className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors active:scale-[0.99] ${
+                    isPressed
+                      ? isAtCap
+                        ? 'bg-emerald-600/10 border-emerald-500/40 text-slate-200 cursor-not-allowed'
+                        : 'bg-emerald-600/15 border-emerald-500/70 text-white hover:bg-emerald-600/25'
+                      : isAtCap
+                        ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
+                        : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                        isPressed
+                          ? 'bg-emerald-500 border-emerald-500 text-white'
+                          : 'border-white/20 text-transparent'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                    </span>
+                    <span className="text-xs sm:text-sm leading-snug">{labelText}</span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    {isPressed && (
+                      <span className="text-[11px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                        Pressed {pressCount}×
+                      </span>
+                    )}
+                    <span
+                      className={`font-mono tabular-nums font-bold text-sm ${
+                        isPressed
+                          ? 'text-emerald-300'
+                          : isAtCap
+                            ? 'text-slate-600'
+                            : 'text-emerald-400'
+                      }`}
+                    >
+                      +{inc} VP
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              disabled={value <= 0}
+              onClick={() => {
+                const next = Math.max(0, value - 1);
+                onChange(next, next === 0 ? { picks: [] } : undefined);
+              }}
+              className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
+                value <= 0
+                  ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
+                  : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
+              }`}
+            >
+              -1 VP Adjust
+            </button>
+            {(value > 0 || quickPicks.length > 0) && (
+              <button
+                type="button"
+                onClick={() => onChange(0, { picks: [] })}
+                className="min-h-[42px] px-3 rounded-lg text-xs text-slate-400 hover:text-war-red transition-colors"
+              >
+                Clear Points
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -255,6 +512,8 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   armyData,
   detachmentName,
   primaryMission,
+  forceDisposition,
+  opponentDisposition,
   onChange,
   isPlayer2,
   startingCp,
@@ -266,12 +525,30 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   const rules = getEditionRules(edition);
 
   const [isCpOpen, setIsCpOpen] = useState(false);
-  const [isStratagemsOpen, setIsStratagemsOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [stratagemFilter, setStratagemFilter] = useState('');
 
-  const detachmentStratagems = useMemo(() => {
-    return DETACHMENT_STRATAGEMS[detachmentName] || [];
+  useEffect(() => {
+    if (!activeModal) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveModal(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeModal]);
+
+  const selectedDetachments = useMemo(() => {
+    return parseDetachments(detachmentName);
   }, [detachmentName]);
+
+  const stratagemCostMap = useMemo(() => {
+    const map = new Map<string, number>();
+    rules.coreStratagems.forEach(s => map.set(s.name, s.cost));
+    selectedDetachments.forEach(det => {
+      (DETACHMENT_STRATAGEMS[det] || []).forEach(s => map.set(s.name, s.cost));
+    });
+    return map;
+  }, [rules.coreStratagems, selectedDetachments]);
 
   const filteredCoreStratagems = useMemo(() => {
     const q = stratagemFilter.trim().toLowerCase();
@@ -279,11 +556,16 @@ export const RoundInput: React.FC<RoundInputProps> = ({
     return rules.coreStratagems.filter(s => s.name.toLowerCase().includes(q));
   }, [rules.coreStratagems, stratagemFilter]);
 
-  const filteredDetachmentStratagems = useMemo(() => {
+  const filteredDetachmentGroups = useMemo(() => {
     const q = stratagemFilter.trim().toLowerCase();
-    if (!q) return detachmentStratagems;
-    return detachmentStratagems.filter(s => s.name.toLowerCase().includes(q));
-  }, [detachmentStratagems, stratagemFilter]);
+    return selectedDetachments
+      .map(det => {
+        const list = DETACHMENT_STRATAGEMS[det] || [];
+        const stratagems = q ? list.filter(s => s.name.toLowerCase().includes(q)) : list;
+        return { detachment: det, stratagems };
+      })
+      .filter(group => group.stratagems.length > 0);
+  }, [selectedDetachments, stratagemFilter]);
 
   const secondaryOptions = useMemo(() => {
     return rules.secondaries.map(s => {
@@ -298,7 +580,15 @@ export const RoundInput: React.FC<RoundInputProps> = ({
     });
   }, [rules, roundNumber, scoredSecondaries]);
 
-  const primaryRule = PRIMARY_SCORING[primaryMission] || PRIMARY_SCORING['default'];
+  const primaryRule =
+    edition === '11th'
+      ? ELEVENTH_PRIMARY_RULE
+      : PRIMARY_SCORING[primaryMission] || PRIMARY_SCORING['default'];
+
+  const primaryNote =
+    edition === '11th' && primaryMission
+      ? PRIMARY_MISSION_NOTES_11TH[primaryMission] || ''
+      : primaryRule.description || '';
 
   const getSecondaryRule = (name: string): ScoringRule => {
     return rules.secondaryScoring[name] || { type: 'manual' };
@@ -331,7 +621,8 @@ export const RoundInput: React.FC<RoundInputProps> = ({
 
   const currentCp = startingCp + roundCpEarned - playerData.cpUsed;
 
-  const totalPrimary = priorPrimary + playerData.primary;
+  const cappedRoundPrim = capRoundPrimary(playerData.primary, edition);
+  const totalPrimary = priorPrimary + cappedRoundPrim;
   const cappedPrimary = Math.min(rules.primaryCap, totalPrimary);
 
   const rawRoundSecondary = playerData.secondary1_pts + playerData.secondary2_pts + (playerData.secondary3_pts || 0);
@@ -342,35 +633,106 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   const isAttacker = playerRole === 'Attacker';
   const accentText = isAttacker ? 'text-red-400' : 'text-blue-400';
 
-  const renderStratagemRow = (strat: { name: string; cost: number }) => {
+  const renderStratagemRow = (strat: { name: string; cost: number }, keyPrefix = 'core') => {
     const isSelected = playerData.stratagems.includes(strat.name);
     return (
       <button
-        key={strat.name}
+        key={`${keyPrefix}-${strat.name}`}
         type="button"
         onClick={() => handleStratagemToggle(strat.name, strat.cost)}
-        className={`w-full min-h-[44px] px-3 py-2 rounded-lg text-left text-xs flex justify-between items-center gap-2 transition-colors border ${
+        className={`w-full min-h-[46px] px-3.5 py-2 rounded-xl text-left text-xs sm:text-sm flex justify-between items-center gap-2 transition-colors border ${
           isSelected
-            ? 'bg-war-red/20 border-war-red/60 text-white font-medium'
-            : 'bg-war-dark/60 border-white/5 text-slate-300 hover:bg-white/5'
+            ? 'bg-war-red/20 border-war-red/70 text-white font-medium'
+            : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10'
         }`}
       >
-        <span className="flex items-center gap-2 min-w-0">
+        <span className="flex items-center gap-2.5 min-w-0">
           <span
             className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-              isSelected ? 'bg-war-red border-war-red text-white' : 'border-white/20 text-transparent'
+              isSelected ? 'bg-war-red border-war-red text-white' : 'border-white/25 text-transparent'
             }`}
           >
             <Check className="w-3 h-3" />
           </span>
           <span className="truncate">{strat.name}</span>
         </span>
-        <span className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0">
+        <span className="font-mono tabular-nums text-xs text-slate-300 shrink-0">
           {strat.cost} CP
         </span>
       </button>
     );
   };
+
+  const renderSecondaryPointsBar = (
+    name: string,
+    pts: number,
+    modalKey: 'secondary1' | 'secondary2' | 'secondary3'
+  ) => {
+    if (!name) return null;
+    const secRule = getSecondaryRule(name);
+    const maxPts = secRule.max;
+    const selectedLabel = secRule.optionLabels?.[pts];
+
+    return (
+      <button
+        type="button"
+        onClick={() => setActiveModal(modalKey)}
+        className={`w-full min-h-[46px] px-3.5 py-2 rounded-lg border flex items-center justify-between gap-3 transition-colors text-left ${
+          pts > 0
+            ? 'bg-war-surface border-war-red/40 hover:border-war-red/70'
+            : 'bg-war-surface/80 border-white/10 hover:border-white/25'
+        }`}
+      >
+        <div className="min-w-0">
+          <span className="text-xs font-medium text-slate-200 block">
+            {pts > 0 ? 'Scored Condition' : 'Score Points'}
+          </span>
+          <span className="text-[11px] text-slate-400 truncate block">
+            {selectedLabel || secRule.description || 'Tap to view scoring conditions'}
+          </span>
+        </div>
+        <span className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums text-sm font-bold">
+          <span className={pts > 0 ? 'text-emerald-400' : 'text-slate-300'}>
+            {pts}
+            {maxPts ? <span className="text-slate-500 font-normal">/{maxPts}</span> : ''} VP
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400" />
+        </span>
+      </button>
+    );
+  };
+
+  const activeSecondaryConfig = useMemo(() => {
+    if (activeModal === 'secondary1') {
+      return {
+        slotLabel: 'Secondary 1',
+        name: playerData.secondary1_name,
+        pts: playerData.secondary1_pts,
+        field: 'secondary1_pts' as const
+      };
+    }
+    if (activeModal === 'secondary2') {
+      return {
+        slotLabel: 'Secondary 2',
+        name: playerData.secondary2_name,
+        pts: playerData.secondary2_pts,
+        field: 'secondary2_pts' as const
+      };
+    }
+    if (activeModal === 'secondary3') {
+      return {
+        slotLabel: 'Secondary 3 (Redraw)',
+        name: playerData.secondary3_name,
+        pts: playerData.secondary3_pts,
+        field: 'secondary3_pts' as const
+      };
+    }
+    return null;
+  }, [activeModal, playerData]);
+
+  const activeSecondaryRule = activeSecondaryConfig?.name
+    ? getSecondaryRule(activeSecondaryConfig.name)
+    : null;
 
   return (
     <div className="bg-war-panel rounded-xl border border-white/10 p-4 sm:p-5 space-y-5">
@@ -415,14 +777,51 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         </div>
       </div>
 
-      {/* Primary Mission Scoring */}
-      <div>
-        <ScoreControl
-          label={`Primary · ${primaryMission || 'No Mission Selected'}`}
-          value={playerData.primary}
-          rule={primaryRule}
-          onChange={val => updateField('primary', val)}
-        />
+      {/* Primary Mission Clickable Bar */}
+      <div className="space-y-2">
+        {rules.roundPrimaryCap !== null && playerData.primary > rules.roundPrimaryCap && (
+          <div className="text-xs font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2">
+            Round primary capped at {rules.roundPrimaryCap} VP (raw: {playerData.primary} VP)
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setActiveModal('primary')}
+          className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 transition-colors text-left ${
+            playerData.primary > 0
+              ? 'bg-war-dark/80 border-war-red/50 hover:border-war-red'
+              : 'bg-war-dark/60 border-white/10 hover:border-white/25'
+          }`}
+        >
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white truncate">
+              Primary ·{' '}
+              {primaryMission ||
+                (edition === '11th' ? 'Select Dispositions in Setup' : 'No Mission Selected')}
+            </div>
+            <div className="text-[11px] text-slate-400 truncate mt-0.5">
+              {primaryRule.type === 'quick' &&
+              playerData.primaryPicks &&
+              playerData.primaryPicks.length > 0
+                ? `Pressed: ${playerData.primaryPicks.map(p => `+${p}`).join(', ')} · Tap to edit`
+                : edition === '11th' && forceDisposition && opponentDisposition
+                  ? `${forceDisposition} vs ${opponentDisposition} · Tap to score`
+                  : 'Tap to score & view rules'}
+            </div>
+          </div>
+          <span className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums text-sm font-bold">
+            <span className={playerData.primary > 0 ? 'text-emerald-400' : 'text-slate-300'}>
+              {playerData.primary}
+              {rules.roundPrimaryCap ? (
+                <span className="text-slate-500 font-normal">/{rules.roundPrimaryCap}</span>
+              ) : primaryRule.max ? (
+                <span className="text-slate-500 font-normal">/{primaryRule.max}</span>
+              ) : null}{' '}
+              VP
+            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </span>
+        </button>
       </div>
 
       {/* Secondary Objectives */}
@@ -434,7 +833,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         )}
 
         {/* Secondary 1 */}
-        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-3">
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-2.5">
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <Select
@@ -463,18 +862,15 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               <span className="whitespace-nowrap">Discard</span>
             </label>
           </div>
-          {playerData.secondary1_name && (
-            <ScoreControl
-              label="Points Scored"
-              value={playerData.secondary1_pts}
-              rule={getSecondaryRule(playerData.secondary1_name)}
-              onChange={val => updateField('secondary1_pts', val)}
-            />
+          {renderSecondaryPointsBar(
+            playerData.secondary1_name,
+            playerData.secondary1_pts,
+            'secondary1'
           )}
         </div>
 
         {/* Secondary 2 */}
-        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-3">
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-2.5">
           <div className="flex items-end gap-2">
             <div className="flex-1">
               <Select
@@ -503,19 +899,16 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               <span className="whitespace-nowrap">Discard</span>
             </label>
           </div>
-          {playerData.secondary2_name && (
-            <ScoreControl
-              label="Points Scored"
-              value={playerData.secondary2_pts}
-              rule={getSecondaryRule(playerData.secondary2_name)}
-              onChange={val => updateField('secondary2_pts', val)}
-            />
+          {renderSecondaryPointsBar(
+            playerData.secondary2_name,
+            playerData.secondary2_pts,
+            'secondary2'
           )}
         </div>
 
         {/* Secondary 3 (Redraw) */}
         {(playerData.secondary1_discarded || playerData.secondary2_discarded) && (
-          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3.5 space-y-3">
+          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3.5 space-y-2.5">
             <Select
               label="Secondary 3 (Redraw)"
               options={secondaryOptions}
@@ -523,13 +916,10 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               value={playerData.secondary3_name}
               onChange={e => updateField('secondary3_name', e.target.value)}
             />
-            {playerData.secondary3_name && (
-              <ScoreControl
-                label="Points Scored"
-                value={playerData.secondary3_pts}
-                rule={getSecondaryRule(playerData.secondary3_name)}
-                onChange={val => updateField('secondary3_pts', val)}
-              />
+            {renderSecondaryPointsBar(
+              playerData.secondary3_name,
+              playerData.secondary3_pts,
+              'secondary3'
             )}
           </div>
         )}
@@ -546,7 +936,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Drawer 1: Command Points */}
+      {/* Collapsible Drawer: Command Points */}
       <div className="border-t border-white/10 pt-3">
         <button
           type="button"
@@ -646,62 +1036,304 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         )}
       </div>
 
-      {/* Collapsible Drawer 2: Stratagems Used */}
+      {/* Stratagems Trigger Bar (Opens Popup) */}
       <div className="border-t border-white/10 pt-3">
         <button
           type="button"
-          aria-expanded={isStratagemsOpen}
-          onClick={() => setIsStratagemsOpen(prev => !prev)}
-          className="w-full min-h-[48px] px-3.5 py-2.5 rounded-xl bg-war-dark/70 hover:bg-war-surface border border-white/10 flex items-center justify-between gap-3 transition-colors"
+          onClick={() => setActiveModal('stratagems')}
+          className="w-full min-h-[50px] px-3.5 py-2.5 rounded-xl bg-war-dark/70 hover:bg-war-surface border border-white/10 flex items-center justify-between gap-3 transition-colors text-left"
         >
-          <span className="text-sm font-medium text-slate-200">Stratagems Used</span>
-          <span className="flex items-center gap-2 text-xs font-mono tabular-nums text-slate-400">
+          <div className="min-w-0">
+            <span className="text-sm font-medium text-slate-200 block">Stratagems Used</span>
+            {playerData.stratagems.length > 0 && (
+              <span className="text-[11px] text-slate-400 truncate block mt-0.5">
+                {playerData.stratagems.join(', ')}
+              </span>
+            )}
+          </div>
+          <span className="flex items-center gap-2 text-xs font-mono tabular-nums text-slate-400 shrink-0">
             <span className={playerData.stratagems.length > 0 ? 'text-white font-semibold' : ''}>
               {playerData.stratagems.length} selected
             </span>
-            <ChevronDown
-              className={`w-4 h-4 text-slate-400 transition-transform duration-150 ${
-                isStratagemsOpen ? 'rotate-180' : ''
-              }`}
-            />
+            <ChevronRight className="w-4 h-4 text-slate-400" />
           </span>
         </button>
+      </div>
 
-        {isStratagemsOpen && (
-          <div className="mt-3 space-y-3 px-1">
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={stratagemFilter}
-                onChange={e => setStratagemFilter(e.target.value)}
-                placeholder="Filter stratagems..."
-                className="w-full bg-war-dark border border-white/10 rounded-lg pl-9 pr-3 py-2 min-h-[40px] text-xs text-slate-200 placeholder:text-slate-500 focus:border-war-red focus:outline-none"
+      {/* PRIMARY SCORING POPUP */}
+      {activeModal === 'primary' && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="bg-war-panel w-full sm:max-w-lg max-h-[88vh] rounded-t-2xl sm:rounded-xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 border-b border-white/10 flex items-start justify-between gap-3 bg-war-panel">
+              <div className="min-w-0">
+                <div className="text-xs text-slate-400 font-medium">
+                  Round {roundNumber} · {playerName || (isPlayer2 ? 'Player 2' : 'Player 1')}
+                </div>
+                <h3 className="font-display text-lg font-bold text-white tracking-wide truncate mt-0.5">
+                  Primary · {primaryMission || 'No Mission Selected'}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums text-base font-bold text-emerald-400">
+                  {playerData.primary}
+                  {rules.roundPrimaryCap
+                    ? `/${rules.roundPrimaryCap}`
+                    : primaryRule.max
+                      ? `/${primaryRule.max}`
+                      : ''}{' '}
+                  VP
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close Primary Scoring"
+                  onClick={() => setActiveModal(null)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {primaryNote && (
+                <div className="text-xs text-slate-300 bg-war-dark/70 border border-white/10 rounded-xl p-3 leading-relaxed">
+                  {edition === '11th' && forceDisposition && opponentDisposition && (
+                    <div className="text-slate-400 font-medium mb-1">
+                      {forceDisposition} vs {opponentDisposition}
+                    </div>
+                  )}
+                  <p>{primaryNote}</p>
+                </div>
+              )}
+
+              <ScoreControl
+                value={playerData.primary}
+                rule={primaryRule}
+                picks={playerData.primaryPicks}
+                additiveSelections={playerData.primaryAdditiveSelections}
+                onChange={(val, meta) =>
+                  onChange({
+                    ...playerData,
+                    primary: val,
+                    ...(meta?.picks !== undefined ? { primaryPicks: meta.picks } : {}),
+                    ...(meta?.additiveSelections !== undefined
+                      ? { primaryAdditiveSelections: meta.additiveSelections }
+                      : {})
+                  })
+                }
               />
             </div>
 
-            {filteredDetachmentStratagems.length > 0 && (
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-medium text-slate-400 block">
-                  Detachment · {detachmentName}
-                </span>
-                <div className="grid grid-cols-1 gap-1.5">
-                  {filteredDetachmentStratagems.map(renderStratagemRow)}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-400 block">
-                {edition === '11th' ? 'Core Stratagems (11th)' : 'Core Stratagems (10th)'}
+            <div className="px-4 py-3 border-t border-white/10 bg-war-dark/60 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                Match Total: <strong className="text-white">{cappedPrimary}</strong>/{rules.primaryCap} VP
               </span>
-              <div className="grid grid-cols-1 gap-1.5">
-                {filteredCoreStratagems.map(renderStratagemRow)}
-              </div>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="min-h-[42px] px-5 rounded-lg bg-war-red hover:bg-red-600 text-white text-xs font-semibold transition-colors"
+              >
+                Done
+              </button>
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* SECONDARY SCORING POPUP */}
+      {activeSecondaryConfig && activeSecondaryRule && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="bg-war-panel w-full sm:max-w-lg max-h-[88vh] rounded-t-2xl sm:rounded-xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 border-b border-white/10 flex items-start justify-between gap-3 bg-war-panel">
+              <div className="min-w-0">
+                <div className="text-xs text-slate-400 font-medium">
+                  Round {roundNumber} · {activeSecondaryConfig.slotLabel}
+                </div>
+                <h3 className="font-display text-lg font-bold text-white tracking-wide truncate mt-0.5">
+                  {activeSecondaryConfig.name}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums text-base font-bold text-emerald-400">
+                  {activeSecondaryConfig.pts}
+                  {activeSecondaryRule.max ? `/${activeSecondaryRule.max}` : ''} VP
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close Secondary Scoring"
+                  onClick={() => setActiveModal(null)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {activeSecondaryRule.description && (
+                <div className="text-xs text-slate-300 bg-war-dark/70 border border-white/10 rounded-xl p-3 leading-relaxed">
+                  {activeSecondaryRule.description}
+                </div>
+              )}
+
+              <ScoreControl
+                value={activeSecondaryConfig.pts}
+                rule={activeSecondaryRule}
+                onChange={val => updateField(activeSecondaryConfig.field, val)}
+              />
+            </div>
+
+            <div className="px-4 py-3 border-t border-white/10 bg-war-dark/60 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                Round Secondary: <strong className="text-white">{cappedRoundSec}</strong>
+                {rules.roundSecondaryCap ? `/${rules.roundSecondaryCap}` : ''} VP
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="min-h-[42px] px-5 rounded-lg bg-war-red hover:bg-red-600 text-white text-xs font-semibold transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STRATAGEMS POPUP */}
+      {activeModal === 'stratagems' && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setActiveModal(null)}
+        >
+          <div
+            className="bg-war-panel w-full sm:max-w-lg max-h-[88vh] rounded-t-2xl sm:rounded-xl border border-white/10 shadow-2xl flex flex-col overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 border-b border-white/10 flex items-start justify-between gap-3 bg-war-panel">
+              <div className="min-w-0">
+                <div className="text-xs text-slate-400 font-medium">
+                  Round {roundNumber} · {playerName || (isPlayer2 ? 'Player 2' : 'Player 1')}
+                </div>
+                <h3 className="font-display text-lg font-bold text-white tracking-wide mt-0.5">
+                  Stratagems Used
+                </h3>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span
+                  className={`font-mono tabular-nums text-sm font-bold ${
+                    currentCp < 0 ? 'text-red-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {currentCp} CP left
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close Stratagems"
+                  onClick={() => setActiveModal(null)}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-b border-white/10 bg-war-dark/40">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={stratagemFilter}
+                  onChange={e => setStratagemFilter(e.target.value)}
+                  placeholder="Filter stratagems..."
+                  className="w-full bg-war-dark border border-white/10 rounded-lg pl-9 pr-3 py-2 min-h-[40px] text-xs text-slate-200 placeholder:text-slate-500 focus:border-war-red focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {playerData.stratagems.length > 0 && (
+                <div className="bg-war-red/10 border border-war-red/35 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-white">
+                      Selected this round ({playerData.stratagems.length})
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-300">
+                      {playerData.cpUsed} CP spent
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {playerData.stratagems.map(name => {
+                      const cost = stratagemCostMap.get(name) ?? 1;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          onClick={() => handleStratagemToggle(name, cost)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-war-red/20 border border-war-red/50 text-xs text-white hover:bg-red-500/30 transition-colors"
+                          title="Tap to remove"
+                        >
+                          <span className="truncate max-w-[180px]">{name}</span>
+                          <span className="font-mono tabular-nums text-[11px] text-slate-300">
+                            {cost} CP
+                          </span>
+                          <X className="w-3 h-3 text-slate-200 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {filteredDetachmentGroups.map(group => (
+                <div key={group.detachment} className="space-y-1.5">
+                  <span className="text-xs font-medium text-slate-400 block">
+                    Detachment · {group.detachment}
+                  </span>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {group.stratagems.map(s => renderStratagemRow(s, group.detachment))}
+                  </div>
+                </div>
+              ))}
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-medium text-slate-400 block">
+                  {edition === '11th' ? 'Core Stratagems (11th)' : 'Core Stratagems (10th)'}
+                </span>
+                <div className="grid grid-cols-1 gap-1.5">
+                  {filteredCoreStratagems.map(s => renderStratagemRow(s, 'core'))}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-white/10 bg-war-dark/60 flex items-center justify-between gap-3">
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                <strong className="text-white">{playerData.stratagems.length}</strong> selected ·{' '}
+                <strong className="text-white">{playerData.cpUsed}</strong> CP spent
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                className="min-h-[42px] px-5 rounded-lg bg-war-red hover:bg-red-600 text-white text-xs font-semibold transition-colors"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

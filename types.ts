@@ -1,5 +1,11 @@
 export type Edition = '10th' | '11th';
 export type PlayerRole = 'Attacker' | 'Defender';
+export type ForceDisposition =
+  | 'Take and Hold'
+  | 'Purge the Foe'
+  | 'Disruption'
+  | 'Reconnaissance'
+  | 'Priority Assets';
 
 export interface Stratagem {
   name: string;
@@ -14,6 +20,8 @@ export interface ArmyData {
 
 export interface PlayerRoundData {
   primary: number;
+  primaryPicks?: number[];
+  primaryAdditiveSelections?: Record<string, number[]>;
   secondary1_name: string;
   secondary1_pts: number;
   secondary1_discarded: boolean;
@@ -50,6 +58,8 @@ export interface MatchSetup {
   army2: string;
   detachmentP1: string;
   detachmentP2: string;
+  p1ForceDisposition?: ForceDisposition;
+  p2ForceDisposition?: ForceDisposition;
   p1Role?: PlayerRole;
   p2Role?: PlayerRole;
   p1BattleReady?: boolean;
@@ -109,11 +119,15 @@ export interface HistoricalMatch {
   player1: string;
   army1: string;
   detachment1?: string;
+  p1ForceDisposition?: ForceDisposition;
+  p1PrimaryMission?: string;
   p1Role?: PlayerRole;
   p1BattleReady?: boolean;
   player2: string;
   army2: string;
   detachment2?: string;
+  p2ForceDisposition?: ForceDisposition;
+  p2PrimaryMission?: string;
   p2Role?: PlayerRole;
   p2BattleReady?: boolean;
   mission: string;
@@ -130,15 +144,18 @@ export interface HistoricalMatch {
 
 export interface ScoringGroup {
   label?: string;
+  description?: string;
   buttons: number[]; // e.g. [5, 10]
   max?: number; // e.g. 10
 }
 
 export interface ScoringRule {
-  type: 'fixed' | 'tiered' | 'cumulative' | 'manual' | 'additive';
+  type: 'fixed' | 'tiered' | 'cumulative' | 'manual' | 'additive' | 'quick';
+  description?: string;
   options?: number[]; // For tiered/fixed, e.g. [0, 2, 5]
+  optionLabels?: Record<number, string>;
   increment?: number; // For cumulative, e.g. 4 for Assassination
-  buttons?: number[]; // For simple additive, e.g. [2, 4]
+  buttons?: number[]; // For additive or quick, e.g. [1, 2, 3, 4, 5]
   groups?: ScoringGroup[]; // For complex grouped additive
   max?: number;
 }
@@ -148,6 +165,7 @@ export interface EditionRules {
   label: string;
   primaryCap: number;
   secondaryCap: number;
+  roundPrimaryCap: number | null;
   roundSecondaryCap: number | null;
   supportsBattleReady: boolean;
   secondaries: string[];

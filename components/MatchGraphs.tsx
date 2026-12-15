@@ -1,7 +1,7 @@
 import React from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { MatchState } from '../types';
-import { getEditionRules, capRoundSecondary } from '../constants';
+import { getEditionRules, capRoundPrimary, capRoundSecondary } from '../constants';
 
 interface MatchGraphsProps {
   matchData: MatchState;
@@ -20,6 +20,8 @@ export const MatchGraphs: React.FC<MatchGraphsProps> = ({ matchData }) => {
   let p2ChallengerSum = 0;
 
   const data = matchData.rounds.map(r => {
+    const p1RoundPrim = capRoundPrimary(r.p1.primary, matchData.edition);
+    const p2RoundPrim = capRoundPrimary(r.p2.primary, matchData.edition);
     const p1RoundSec = capRoundSecondary(
       r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0),
       matchData.edition
@@ -29,14 +31,14 @@ export const MatchGraphs: React.FC<MatchGraphsProps> = ({ matchData }) => {
       matchData.edition
     );
 
-    const p1RoundTotal = r.p1.primary + p1RoundSec + r.p1.challenger;
-    const p2RoundTotal = r.p2.primary + p2RoundSec + r.p2.challenger;
+    const p1RoundTotal = p1RoundPrim + p1RoundSec + r.p1.challenger;
+    const p2RoundTotal = p2RoundPrim + p2RoundSec + r.p2.challenger;
 
-    p1PrimarySum += r.p1.primary;
+    p1PrimarySum += p1RoundPrim;
     p1SecondarySum += p1RoundSec;
     p1ChallengerSum += r.p1.challenger;
 
-    p2PrimarySum += r.p2.primary;
+    p2PrimarySum += p2RoundPrim;
     p2SecondarySum += p2RoundSec;
     p2ChallengerSum += r.p2.challenger;
 
