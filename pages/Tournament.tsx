@@ -9,6 +9,7 @@ import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { getTournaments, saveTournament, deleteTournamentFromSheet, isDemoMode } from '../services/sheetsService';
 import { Loader2, RefreshCw, Trophy, Users, Calendar, Trash2, Plus, Settings } from 'lucide-react';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { FullscreenButton } from '../components/ui/FullscreenButton';
 
 export const TournamentHub: React.FC = () => {
   const navigate = useNavigate();
@@ -627,7 +628,7 @@ export const TournamentHub: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-war-dark text-slate-100 pb-16">
+    <div className="h-[100dvh] w-full bg-war-dark text-slate-100 flex flex-col overflow-hidden">
       {/* Syncing Toast */}
       {isSaving && (
         <div className="fixed bottom-4 right-4 z-[100] bg-war-panel border border-white/15 rounded-xl px-4 py-2.5 shadow-xl flex items-center gap-2.5">
@@ -656,7 +657,7 @@ export const TournamentHub: React.FC = () => {
         </div>
       )}
 
-      <header className="sticky top-0 z-30 min-h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+      <header className="shrink-0 bg-war-dark/95 backdrop-blur border-b border-white/10 z-30">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
@@ -675,6 +676,7 @@ export const TournamentHub: React.FC = () => {
               }}
               compact
             />
+            <FullscreenButton />
             <button
               type="button"
               aria-label="Sync & Storage Settings"
@@ -710,7 +712,8 @@ export const TournamentHub: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5">
+      <main className="flex-1 overflow-y-auto overscroll-y-contain">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 pb-12">
       {isLoading ? (
         <div className="flex flex-col items-center justify-center py-20 text-slate-400">
           <Loader2 className="w-8 h-8 animate-spin mb-3 text-war-red" />
@@ -876,6 +879,7 @@ export const TournamentHub: React.FC = () => {
            )}
         </div>
       )}
+        </div>
       </main>
       <SheetSettingsModal 
          isOpen={isSettingsOpen} 

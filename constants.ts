@@ -1,6 +1,6 @@
 
 
-import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules, ForceDisposition } from './types';
+import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules, ForceDisposition, SecondaryMode } from './types';
 
 export const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyJyZQqTEfGVwGZKCA2dZKESNMv3OZW4TlFoE3_ZDIZxnI9b4yWHoFNoJRwSCzX94O4/exec';
 
@@ -253,13 +253,11 @@ export const SECONDARY_SCORING: Record<string, ScoringRule> = {
   },
   "ASSASSINATION": {
     type: 'tiered',
-    description: 'End of turn: score for destroying enemy Character models.',
-    options: [0, 3, 4, 5],
+    description: 'Tactical (End of either player\'s turn): Destroy 1+ enemy Character model this turn, or have all enemy Characters destroyed.',
+    options: [0, 5],
     optionLabels: {
       0: 'No enemy Character models destroyed',
-      3: 'Fixed: 3 VP per Character destroyed (or partial score)',
-      4: 'Tactical: 1+ enemy Character model destroyed this turn',
-      5: 'Multiple Characters or Warlord bonus scored (5 VP)'
+      5: '1+ enemy Character model destroyed this turn (or all destroyed)'
     },
     max: 5
   },
@@ -297,13 +295,12 @@ export const SECONDARY_SCORING: Record<string, ScoringRule> = {
   },
   "CLEANSE": {
     type: 'tiered',
-    description: 'Shooting phase action on objectives outside your deployment zone.',
-    options: [0, 2, 4, 5],
+    description: 'Tactical (Shooting phase action on objectives outside your deployment zone).',
+    options: [0, 2, 4],
     optionLabels: {
       0: 'Cleanse action not completed',
-      2: '1 objective marker cleansed',
-      4: '2 or more objective markers cleansed',
-      5: 'Fixed / bonus cleansed objectives total (5 VP)'
+      2: '1 objective marker cleansed outside your DZ',
+      4: '2 or more objective markers cleansed outside your DZ'
     },
     max: 4
   },
@@ -440,13 +437,13 @@ export const SECONDARY_SCORING: Record<string, ScoringRule> = {
   },
   "STORM HOSTILE OBJECTIVE": {
     type: 'tiered',
-    description: 'End of your turn: control an objective your opponent controlled at the start of the turn.',
-    options: [0, 4],
+    description: 'Tactical (End of your turn): control an objective your opponent controlled at the start of the turn.',
+    options: [0, 5],
     optionLabels: {
       0: 'Did not take control of a hostile objective',
-      4: 'Control 1+ objective marker controlled by opponent at turn start'
+      5: 'Control 1+ objective marker controlled by opponent at turn start (Tactical: 5 VP)'
     },
-    max: 4
+    max: 5
   }
 };
 
@@ -495,13 +492,11 @@ export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
   },
   "ASSASSINATION": {
     type: 'tiered',
-    description: 'Destroy enemy Character models during the battle round.',
-    options: [0, 3, 4, 5],
+    description: 'Tactical (End of either player\'s turn): Destroy 1+ enemy Character this turn, or have all enemy Characters destroyed.',
+    options: [0, 5],
     optionLabels: {
       0: 'No enemy Character models destroyed',
-      3: '1 enemy Character destroyed (lower tier)',
-      4: '1+ enemy Character destroyed (standard tier)',
-      5: 'Enemy Warlord or multiple Characters destroyed (5 VP)'
+      5: '1+ enemy Character destroyed this turn (or all destroyed)'
     },
     max: 5
   },
@@ -530,13 +525,11 @@ export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
   },
   "BRING IT DOWN": {
     type: 'tiered',
-    description: 'Destroy enemy Monster or Vehicle units during the turn.',
-    options: [0, 2, 4, 5],
+    description: 'Tactical: Destroy 1+ enemy Monster or Vehicle model with 10+ Wounds this turn (or all eligible destroyed).',
+    options: [0, 5],
     optionLabels: {
-      0: 'No enemy Monster or Vehicle units destroyed',
-      2: '1 Monster/Vehicle destroyed (base tier)',
-      4: '2+ or high-Wound Monster/Vehicle destroyed',
-      5: 'Maximum Monster/Vehicle destruction tier (5 VP)'
+      0: 'No eligible enemy Monster or Vehicle destroyed',
+      5: '1+ Monster or Vehicle with 10+ Wounds destroyed this turn'
     },
     max: 5
   },
@@ -597,14 +590,12 @@ export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
   },
   "ENGAGE ON ALL FRONTS": {
     type: 'tiered',
-    description: 'End of turn: occupy multiple table quarters with eligible friendly units.',
-    options: [0, 1, 2, 4, 5],
+    description: 'Tactical (End of turn): occupy 3 or all 4 table quarters with eligible friendly units.',
+    options: [0, 3, 5],
     optionLabels: {
-      0: 'Fewer than 2 table quarters occupied',
-      1: '2 table quarters occupied',
-      2: '3 table quarters occupied',
-      4: 'All 4 table quarters occupied (base)',
-      5: 'All 4 table quarters occupied (full bonus)'
+      0: 'Fewer than 3 table quarters occupied',
+      3: '3 table quarters occupied (Tactical: 3 VP)',
+      5: 'All 4 table quarters occupied (Tactical: 5 VP)'
     },
     max: 5
   },
@@ -720,6 +711,216 @@ export const GENERAL_STRATAGEMS_11TH: Stratagem[] = [
   { name: "HEROIC INTERVENTION (INTO THE FRAY)", cost: 2 }
 ];
 
+// --- Fixed Mode Secondary Scoring Overrides (10th Edition Pariah Nexus) ---
+export const SECONDARY_SCORING_FIXED_10TH: Record<string, ScoringRule> = {
+  "ASSASSINATION": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Score 4 VP for each enemy Character model destroyed.',
+    options: [0, 4, 8, 12, 16, 20],
+    optionLabels: {
+      0: '0 enemy Character models destroyed',
+      4: '1 enemy Character destroyed (Fixed: 4 VP)',
+      8: '2 enemy Characters destroyed (Fixed: 8 VP)',
+      12: '3 enemy Characters destroyed (Fixed: 12 VP)',
+      16: '4 enemy Characters destroyed (Fixed: 16 VP)',
+      20: '5+ enemy Characters destroyed (Fixed: 20 VP cap)'
+    },
+    max: 20
+  },
+  "BEHIND ENEMY LINES": {
+    type: 'tiered',
+    description: 'Fixed (End of turn, max 20 VP game): Have eligible friendly units wholly in opponent\'s deployment zone.',
+    options: [0, 3],
+    optionLabels: {
+      0: 'No eligible units wholly in opponent\'s deployment zone',
+      3: '1+ eligible unit wholly within opponent\'s deployment zone (Fixed: 3 VP)'
+    },
+    max: 3
+  },
+  "BRING IT DOWN": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): 2 VP per Monster/Vehicle destroyed (+extra VP for 15+ / 20+ Wounds).',
+    options: [0, 2, 4, 6, 8],
+    optionLabels: {
+      0: 'No enemy Monster or Vehicle destroyed',
+      2: '1 Monster/Vehicle destroyed (<15 Wounds, Fixed: 2 VP)',
+      4: '15+ Wound target or 2 light vehicles destroyed (Fixed: 4 VP)',
+      6: 'Multiple or 20+ Wound Monster/Vehicle destroyed (Fixed: 6 VP)',
+      8: 'Multiple heavy/Titanic Monsters & Vehicles destroyed (Fixed: 8 VP)'
+    },
+    max: 8
+  },
+  "CLEANSE": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Complete Cleanse action on objectives outside your deployment zone.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Cleanse action not completed',
+      2: '1 objective marker cleansed outside your DZ (Fixed: 2 VP)',
+      4: '2 or more objective markers cleansed outside your DZ (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "CULL THE HORDE": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Score 4 VP per enemy Horde unit (20+ models or 25+ Wounds) destroyed.',
+    options: [0, 4, 8],
+    optionLabels: {
+      0: 'No eligible Horde unit destroyed',
+      4: '1 Horde unit destroyed (Fixed: 4 VP)',
+      8: '2 or more Horde units destroyed (Fixed: 8 VP)'
+    },
+    max: 8
+  },
+  "ENGAGE ON ALL FRONTS": {
+    type: 'tiered',
+    description: 'Fixed (End of turn, max 20 VP game): Occupy 2, 3, or 4 table quarters (>6" from centre).',
+    options: [0, 1, 2, 4],
+    optionLabels: {
+      0: 'Units in fewer than 2 table quarters',
+      1: 'Units in 2 different table quarters (Fixed: 1 VP)',
+      2: 'Units in 3 different table quarters (Fixed: 2 VP)',
+      4: 'Units in all 4 table quarters (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "ESTABLISH LOCUS": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Perform Establish Locus action outside your deployment zone.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Establish Locus action not completed',
+      2: 'Completed within No Man\'s Land (Fixed: 2 VP)',
+      4: 'Completed wholly within opponent\'s deployment zone (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "RECOVER ASSETS": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Complete Recover Assets action across multiple battlefield areas.',
+    options: [0, 3, 5],
+    optionLabels: {
+      0: 'Recover Assets action not completed by 2+ units',
+      3: '2 units completed Recover Assets in different zones (Fixed: 3 VP)',
+      5: '3 units completed Recover Assets in all 3 zones (Fixed: 5 VP)'
+    },
+    max: 5
+  },
+  "STORM HOSTILE OBJECTIVE": {
+    type: 'tiered',
+    description: 'Fixed (End of turn, max 20 VP game): Take control of an objective your opponent controlled.',
+    options: [0, 4],
+    optionLabels: {
+      0: 'Did not take control of a hostile objective',
+      4: 'Control 1+ hostile objective at end of turn (Fixed: 4 VP)'
+    },
+    max: 4
+  }
+};
+
+// --- Fixed Mode Secondary Scoring Overrides (11th Edition CA 2026-27) ---
+export const SECONDARY_SCORING_11TH_FIXED: Record<string, ScoringRule> = {
+  "A GRIEVOUS BLOW": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Destroy an enemy unit with a Starting Strength of 13+ models.',
+    options: [0, 4],
+    optionLabels: {
+      0: 'No enemy unit with 13+ starting models destroyed',
+      4: 'Destroyed enemy unit with 13+ starting models (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "A TEMPTING TARGET": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Control the chosen Tempting Target objective at the end of your turn.',
+    options: [0, 4],
+    optionLabels: {
+      0: 'Do not control the chosen Tempting Target objective',
+      4: 'Control the Tempting Target objective at end of turn (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "ASSASSINATION": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): 3 VP per enemy Character destroyed (+1 VP if 4+ Wounds / Warlord).',
+    options: [0, 3, 4, 6, 8],
+    optionLabels: {
+      0: 'No enemy Character models destroyed',
+      3: '1 enemy Character destroyed (Fixed: 3 VP)',
+      4: '1 enemy Character with 4+ Wounds or Warlord destroyed (Fixed: 4 VP)',
+      6: '2 enemy Characters destroyed (Fixed: 6 VP)',
+      8: '2+ heavy Characters or Warlord + Character destroyed (Fixed: 8 VP)'
+    },
+    max: 8
+  },
+  "BEHIND ENEMY LINES": {
+    type: 'tiered',
+    description: 'Fixed (End of turn, max 20 VP game): Have eligible friendly units wholly in opponent\'s deployment zone.',
+    options: [0, 2, 3, 4],
+    optionLabels: {
+      0: 'No eligible units wholly in opponent\'s deployment zone',
+      2: '1 unit wholly within opponent\'s deployment zone (Fixed: 2 VP)',
+      3: '1+ unit with forward condition met (Fixed: 3 VP)',
+      4: '2 or more units wholly within opponent\'s deployment zone (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "BRING IT DOWN": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Destroy enemy Monster or Vehicle models (up to 4 VP per turn).',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'No enemy Monster or Vehicle destroyed',
+      2: '1 Monster/Vehicle destroyed (Fixed: 2 VP)',
+      4: 'High-Wound or multiple Monsters/Vehicles destroyed (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "CLEANSE": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Complete the Cleanse action on objectives outside your deployment zone.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Cleanse action not completed',
+      2: '1 objective marker cleansed (Fixed: 2 VP)',
+      4: '2 or more objective markers cleansed (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "DISPLAY OF MIGHT": {
+    type: 'tiered',
+    description: 'Fixed (Battle Round 2+, max 20 VP game): Have more friendly units in No Man\'s Land than opponent.',
+    options: [0, 3],
+    optionLabels: {
+      0: 'Do not outnumber opponent in No Man\'s Land',
+      3: 'More friendly units in No Man\'s Land than opponent (Fixed: 3 VP)'
+    },
+    max: 3
+  },
+  "ENGAGE ON ALL FRONTS": {
+    type: 'tiered',
+    description: 'Fixed (End of turn, max 20 VP game): Occupy 3 or 4 table quarters with eligible units.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Fewer than 3 table quarters occupied',
+      2: '3 table quarters occupied (Fixed: 2 VP)',
+      4: 'All 4 table quarters occupied (Fixed: 4 VP)'
+    },
+    max: 4
+  },
+  "PLUNDER": {
+    type: 'tiered',
+    description: 'Fixed (Max 20 VP game): Perform the Plunder action on terrain outside your deployment zone.',
+    options: [0, 2, 4],
+    optionLabels: {
+      0: 'Plunder action not completed',
+      2: 'Partial Plunder condition completed (Fixed: 2 VP)',
+      4: 'Completed Plunder action on terrain outside your territory (Fixed: 4 VP)'
+    },
+    max: 4
+  }
+};
+
 export const EDITION_RULES: Record<Edition, EditionRules> = {
   '10th': {
     edition: '10th',
@@ -733,7 +934,17 @@ export const EDITION_RULES: Record<Edition, EditionRules> = {
     secondaryScoring: SECONDARY_SCORING,
     coreStratagems: GENERAL_STRATAGEMS,
     r1Restricted: ['DISPLAY OF MIGHT', 'DEFEND STRONGHOLD'],
-    fixedEligible: ['ASSASSINATION', 'BRING IT DOWN', 'CLEANSE', 'ENGAGE ON ALL FRONTS', 'ESTABLISH LOCUS', 'BEHIND ENEMY LINES', 'CULL THE HORDE']
+    fixedEligible: [
+      'ASSASSINATION',
+      'BEHIND ENEMY LINES',
+      'BRING IT DOWN',
+      'CLEANSE',
+      'CULL THE HORDE',
+      'ENGAGE ON ALL FRONTS',
+      'ESTABLISH LOCUS',
+      'RECOVER ASSETS',
+      'STORM HOSTILE OBJECTIVE'
+    ]
   },
   '11th': {
     edition: '11th',
@@ -747,7 +958,12 @@ export const EDITION_RULES: Record<Edition, EditionRules> = {
     secondaryScoring: SECONDARY_SCORING_11TH,
     coreStratagems: GENERAL_STRATAGEMS_11TH,
     r1Restricted: ['DISPLAY OF MIGHT', 'DEFEND STRONGHOLD', 'BEHIND ENEMY LINES', 'FORWARD POSITION'],
-    fixedEligible: ['A GRIEVOUS BLOW', 'BRING IT DOWN', 'ASSASSINATION', 'ENGAGE ON ALL FRONTS']
+    fixedEligible: [
+      'A GRIEVOUS BLOW',
+      'ASSASSINATION',
+      'BRING IT DOWN',
+      'ENGAGE ON ALL FRONTS'
+    ]
   }
 };
 
@@ -762,6 +978,20 @@ export const setPreferredEdition = (edition: Edition): void => {
 
 export const getEditionRules = (edition?: Edition): EditionRules => {
   return EDITION_RULES[edition === '11th' ? '11th' : '10th'];
+};
+
+export const getSecondaryScoringRule = (
+  edition: Edition | undefined,
+  secondaryName: string,
+  secondaryMode: SecondaryMode = 'Tactical'
+): ScoringRule => {
+  const isEleventh = edition === '11th';
+  if (secondaryMode === 'Fixed') {
+    const fixedMap = isEleventh ? SECONDARY_SCORING_11TH_FIXED : SECONDARY_SCORING_FIXED_10TH;
+    if (fixedMap[secondaryName]) return fixedMap[secondaryName];
+  }
+  const rules = getEditionRules(edition);
+  return rules.secondaryScoring[secondaryName] || { type: 'manual' };
 };
 
 export const capRoundPrimary = (rawRoundPrimary: number, edition?: Edition): number => {

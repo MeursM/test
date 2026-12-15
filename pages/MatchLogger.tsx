@@ -11,17 +11,19 @@ import {
   getPreferredEdition,
   setPreferredEdition,
   getEditionRules,
+  getSecondaryScoringRule,
   capRoundPrimary,
   capRoundSecondary,
   parseDetachments,
   formatDetachments
 } from '../constants';
-import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData, ForceDisposition } from '../types';
+import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData, ForceDisposition, SecondaryMode } from '../types';
 import { submitMatchData, isDemoMode } from '../services/sheetsService';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { Button } from '../components/ui/Button';
 import { EditionSwitch } from '../components/ui/EditionSwitch';
+import { FullscreenButton } from '../components/ui/FullscreenButton';
 import { RoundInput } from '../components/RoundInput';
 import { MatchGraphs } from '../components/MatchGraphs';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
@@ -43,6 +45,8 @@ const buildInitialState = (edition?: Edition): MatchState => ({
   p2Role: 'Defender',
   p1BattleReady: false,
   p2BattleReady: false,
+  p1SecondaryMode: 'Tactical',
+  p2SecondaryMode: 'Tactical',
   gameMode: 'Tournament',
   rounds: Array(5).fill(null).map((_, i) => ({
     roundNumber: i + 1,
@@ -62,6 +66,7 @@ export const MatchLogger: React.FC = () => {
   const [activePlayerFocus, setActivePlayerFocus] = useState<'p1' | 'p2'>('p1');
   const [showLiveCharts, setShowLiveCharts] = useState(false);
   const [editionSwitchNotice, setEditionSwitchNotice] = useState<string | null>(null);
+  const [fullscreenNotice, setFullscreenNotice] = useState<string | null>(null);
 
   const [matchData, setMatchData] = useState<MatchState>(() => {
     if (incomingState?.editMatch) {
@@ -118,6 +123,8 @@ export const MatchLogger: React.FC = () => {
         p2Role: m.p2Role || 'Defender',
         p1BattleReady: !!m.p1BattleReady,
         p2BattleReady: !!m.p2BattleReady,
+        p1SecondaryMode: m.p1SecondaryMode || 'Tactical',
+        p2SecondaryMode: m.p2SecondaryMode || 'Tactical',
         points: m.points || 2000,
         primaryMission: m.mission || '',
         gameMode: m.gameMode || 'Tournament',
@@ -143,7 +150,9 @@ export const MatchLogger: React.FC = () => {
         ...parsed,
         edition: parsed.edition || '10th',
         p1Role: parsed.p1Role || 'Attacker',
-        p2Role: parsed.p2Role || 'Defender'
+        p2Role: parsed.p2Role || 'Defender',
+        p1SecondaryMode: parsed.p1SecondaryMode || 'Tactical',
+        p2SecondaryMode: parsed.p2SecondaryMode || 'Tactical'
       };
     }
     return buildInitialState(getPreferredEdition());
@@ -302,10 +311,93 @@ export const MatchLogger: React.FC = () => {
     }));
   };
 
-  const updateRound = (roundIdx: number, player: 'p1' | 'p2', data: any) => {
+  const handleSecondaryModeChange = (player: 'p1' | 'p2', mode: SecondaryMode) => {
     setMatchData(prev => {
-      const newRounds = [...prev.rounds];
-      newRounds[roundIdx] = { ...newRounds[roundIdx], [player]: data };
+      const currentMode = player === 'p1' ? prev.p1SecondaryMode || 'Tactical' : prev.p2SecondaryMode || 'Tactical';
+      if (currentMode === mode) return prev;
+
+      const rules = getEditionRules(prev.edition);
+      const fixedSet = new Set(rules.fixedEligible);
+
+      const sanitizePts = (secName: string, pts: number): number => {
+        if (!secName || pts <= 0) return 0;
+        const rule = getSecondaryScoringRule(prev.edition, secName, mode);
+        if (rule.options) {
+          if (rule.options.includes(pts)) return pts;
+          // Snap to closest valid option not exceeding pts, or 0
+          const valid = rule.options.filter(o => o <= pts);
+          return valid.length > 0 ? valid[valid.length - 1] : 0;
+        }
+        if (rule.max !== undefined && pts > rule.max) return rule.max;
+        return pts;
+      };
+
+      const nextRounds = prev.rounds.map(r => {
+        const p = { ...r[player] };
+        if (mode === 'Fixed') {
+          if (p.secondary1_name && !fixedSet.has(p.secondary1_name)) {
+            p.secondary1_name = '';
+            p.secondary1_pts = 0;
+          } else {
+            p.secondary1_pts = sanitizePts(p.secondary1_name, p.secondary1_pts);
+          }
+          if (p.secondary2_name && !fixedSet.has(p.secondary2_name)) {
+            p.secondary2_name = '';
+            p.secondary2_pts = 0;
+          } else {
+            p.secondary2_pts = sanitizePts(p.secondary2_name, p.secondary2_pts);
+          }
+          p.secondary1_discarded = false;
+          p.secondary2_discarded = false;
+          p.secondary3_name = '';
+          p.secondary3_pts = 0;
+        } else {
+          p.secondary1_pts = sanitizePts(p.secondary1_name, p.secondary1_pts);
+          p.secondary2_pts = sanitizePts(p.secondary2_name, p.secondary2_pts);
+        }
+        return { ...r, [player]: p };
+      });
+
+      return {
+        ...prev,
+        ...(player === 'p1' ? { p1SecondaryMode: mode } : { p2SecondaryMode: mode }),
+        rounds: nextRounds
+      };
+    });
+  };
+
+  const updateRound = (roundIdx: number, player: 'p1' | 'p2', data: PlayerRoundData) => {
+    setMatchData(prev => {
+      const mode: SecondaryMode =
+        player === 'p1' ? prev.p1SecondaryMode || 'Tactical' : prev.p2SecondaryMode || 'Tactical';
+      const prevRoundPlayer = prev.rounds[roundIdx][player];
+      const newRounds = prev.rounds.map((r, idx) => {
+        if (idx === roundIdx) {
+          return { ...r, [player]: data };
+        }
+        if (mode === 'Fixed' && idx > roundIdx) {
+          const updated = { ...r[player] };
+          let changed = false;
+          if (
+            data.secondary1_name &&
+            data.secondary1_name !== prevRoundPlayer.secondary1_name &&
+            !updated.secondary1_name
+          ) {
+            updated.secondary1_name = data.secondary1_name;
+            changed = true;
+          }
+          if (
+            data.secondary2_name &&
+            data.secondary2_name !== prevRoundPlayer.secondary2_name &&
+            !updated.secondary2_name
+          ) {
+            updated.secondary2_name = data.secondary2_name;
+            changed = true;
+          }
+          if (changed) return { ...r, [player]: updated };
+        }
+        return r;
+      });
       return { ...prev, rounds: newRounds };
     });
   };
@@ -514,11 +606,13 @@ export const MatchLogger: React.FC = () => {
   const isEditMode = !!incomingState?.editMatch;
   const p1Role: PlayerRole = matchData.p1Role || 'Attacker';
   const p2Role: PlayerRole = matchData.p2Role || 'Defender';
+  const p1SecondaryMode: SecondaryMode = matchData.p1SecondaryMode || 'Tactical';
+  const p2SecondaryMode: SecondaryMode = matchData.p2SecondaryMode || 'Tactical';
 
   return (
-    <div className="min-h-screen bg-war-dark text-slate-100 pb-20">
-      {/* Compact Sticky Top Bar */}
-      <header className="sticky top-0 z-40 min-h-14 bg-war-dark/90 backdrop-blur-md border-b border-white/10">
+    <div className="h-[100dvh] w-full bg-war-dark text-slate-100 flex flex-col overflow-hidden">
+      {/* Compact Top Bar */}
+      <header className="shrink-0 bg-war-dark/95 backdrop-blur-md border-b border-white/10 z-40">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap">
@@ -531,7 +625,7 @@ export const MatchLogger: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
             <EditionSwitch value={globalEdition} onChange={handleHeaderEditionChange} compact />
             {showResetConfirm ? (
               <div className="flex items-center gap-1">
@@ -555,17 +649,18 @@ export const MatchLogger: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/history')}
-                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="px-2 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
                 >
                   History
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/tournament')}
-                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
+                  className="px-2 py-1 min-h-[34px] rounded-lg text-xs font-medium text-slate-200 hover:text-white hover:bg-white/5 transition-colors whitespace-nowrap"
                 >
                   Brackets
                 </button>
+                <FullscreenButton onBlockedNotice={setFullscreenNotice} />
                 <button
                   type="button"
                   aria-label="Sync & Storage Settings"
@@ -577,7 +672,7 @@ export const MatchLogger: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(true)}
-                  className="px-2.5 py-1 min-h-[34px] rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors whitespace-nowrap"
+                  className="px-2 py-1 min-h-[34px] rounded-lg text-xs font-medium text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors whitespace-nowrap"
                 >
                   Reset
                 </button>
@@ -587,7 +682,20 @@ export const MatchLogger: React.FC = () => {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+      <main className="flex-1 overflow-y-auto overscroll-y-contain">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+        {fullscreenNotice && (
+          <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex justify-between items-center gap-3">
+            <span>{fullscreenNotice}</span>
+            <button
+              type="button"
+              onClick={() => setFullscreenNotice(null)}
+              className="text-xs font-semibold text-amber-300 hover:text-white whitespace-nowrap px-2 py-1"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {/* Collapsed Live Match VP Charts Toggle */}
         {matchData.player1 && matchData.player2 && (
           <div>
@@ -835,6 +943,33 @@ export const MatchLogger: React.FC = () => {
                         />
                       </label>
                     )}
+
+                    <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-slate-400 text-xs font-medium tracking-wide">
+                          Secondary Mode
+                        </label>
+                        <span className="text-[11px] text-slate-400">
+                          {p1SecondaryMode === 'Fixed' ? '2 fixed cards (20 VP cap)' : 'Draw & discard from deck'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 bg-war-panel p-0.5 rounded-lg border border-white/10">
+                        {(['Tactical', 'Fixed'] as SecondaryMode[]).map(mode => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => handleSecondaryModeChange('p1', mode)}
+                            className={`px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                              p1SecondaryMode === mode
+                                ? 'bg-war-red text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Player 2 Setup */}
@@ -956,6 +1091,33 @@ export const MatchLogger: React.FC = () => {
                         />
                       </label>
                     )}
+
+                    <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-slate-400 text-xs font-medium tracking-wide">
+                          Secondary Mode
+                        </label>
+                        <span className="text-[11px] text-slate-400">
+                          {p2SecondaryMode === 'Fixed' ? '2 fixed cards (20 VP cap)' : 'Draw & discard from deck'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 bg-war-panel p-0.5 rounded-lg border border-white/10">
+                        {(['Tactical', 'Fixed'] as SecondaryMode[]).map(mode => (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => handleSecondaryModeChange('p2', mode)}
+                            className={`px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                              p2SecondaryMode === mode
+                                ? 'bg-blue-600 text-white'
+                                : 'text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1039,6 +1201,7 @@ export const MatchLogger: React.FC = () => {
                 <RoundInput
                   edition={matchData.edition}
                   playerRole={p1Role}
+                  secondaryMode={p1SecondaryMode}
                   battleReady={!!matchData.p1BattleReady}
                   playerName={matchData.player1}
                   playerData={matchData.rounds[activeTab - 1].p1}
@@ -1061,6 +1224,7 @@ export const MatchLogger: React.FC = () => {
                   isPlayer2
                   edition={matchData.edition}
                   playerRole={p2Role}
+                  secondaryMode={p2SecondaryMode}
                   battleReady={!!matchData.p2BattleReady}
                   playerName={matchData.player2}
                   playerData={matchData.rounds[activeTab - 1].p2}
@@ -1099,10 +1263,11 @@ export const MatchLogger: React.FC = () => {
             </div>
           </div>
         )}
+        </div>
       </main>
 
       {/* Compact Fixed Bottom Round Nav */}
-      <nav className="fixed bottom-0 left-0 right-0 h-14 bg-war-panel/95 backdrop-blur-md border-t border-white/10 z-40">
+      <nav className="shrink-0 h-14 bg-war-panel/95 backdrop-blur-md border-t border-white/10 z-40 pb-[env(safe-area-inset-bottom)]">
         <div className="max-w-6xl mx-auto h-full flex items-stretch">
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole, ForceDisposition } from '../types';
+import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole, ForceDisposition, SecondaryMode } from '../types';
 import {
   getEditionRules,
   capRoundPrimary,
@@ -83,6 +83,8 @@ const transformMatchToFlatData = (matchState: MatchState) => {
   if (matchState.p2ForceDisposition) tags.push(`P2FD:${matchState.p2ForceDisposition}`);
   if (matchState.p1BattleReady) tags.push(`BR1:1`);
   if (matchState.p2BattleReady) tags.push(`BR2:1`);
+  if (matchState.p1SecondaryMode) tags.push(`P1SM:${matchState.p1SecondaryMode}`);
+  if (matchState.p2SecondaryMode) tags.push(`P2SM:${matchState.p2SecondaryMode}`);
   const missionField = `${combinedMission} [${tags.join('|')}]`.trim();
 
   const flatData: any = {
@@ -240,6 +242,8 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     p2PrimaryMission,
     p2Role: matchState.p2Role || 'Defender',
     p2BattleReady: !!matchState.p2BattleReady,
+    p1SecondaryMode: matchState.p1SecondaryMode || 'Tactical',
+    p2SecondaryMode: matchState.p2SecondaryMode || 'Tactical',
     mission: combinedMission,
     p1Score,
     p2Score,
@@ -349,6 +353,8 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
       let p2ForceDisposition: ForceDisposition | undefined = undefined;
       let p1BattleReady = false;
       let p2BattleReady = false;
+      let p1SecondaryMode: SecondaryMode = 'Tactical';
+      let p2SecondaryMode: SecondaryMode = 'Tactical';
       let cleanMission = String(m.mission ?? '');
 
       const metaMatch = cleanMission.match(/\[(.*?)\]/);
@@ -383,6 +389,8 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
           }
           if (part === 'BR1:1') p1BattleReady = true;
           if (part === 'BR2:1') p2BattleReady = true;
+          if (part === 'P1SM:Fixed' || part === 'P1SM:Tactical') p1SecondaryMode = part.replace('P1SM:', '') as SecondaryMode;
+          if (part === 'P2SM:Fixed' || part === 'P2SM:Tactical') p2SecondaryMode = part.replace('P2SM:', '') as SecondaryMode;
         });
         cleanMission = cleanMission.replace(/\[.*?\]/, '').trim();
       }
@@ -412,6 +420,8 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         p2PrimaryMission,
         p1BattleReady,
         p2BattleReady,
+        p1SecondaryMode,
+        p2SecondaryMode,
         mission: cleanMission,
         tournamentId,
         bracketMatchId,

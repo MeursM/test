@@ -1,5 +1,6 @@
 export type Edition = '10th' | '11th';
 export type PlayerRole = 'Attacker' | 'Defender';
+export type SecondaryMode = 'Tactical' | 'Fixed';
 export type ForceDisposition =
   | 'Take and Hold'
   | 'Purge the Foe'
@@ -64,6 +65,8 @@ export interface MatchSetup {
   p2Role?: PlayerRole;
   p1BattleReady?: boolean;
   p2BattleReady?: boolean;
+  p1SecondaryMode?: SecondaryMode;
+  p2SecondaryMode?: SecondaryMode;
   gameMode: GameMode;
   // Tournament Metadata
   tournamentId?: string;
@@ -130,6 +133,8 @@ export interface HistoricalMatch {
   p2PrimaryMission?: string;
   p2Role?: PlayerRole;
   p2BattleReady?: boolean;
+  p1SecondaryMode?: SecondaryMode;
+  p2SecondaryMode?: SecondaryMode;
   mission: string;
   p1Score: number;
   p2Score: number;

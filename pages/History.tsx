@@ -9,6 +9,7 @@ import { Select } from '../components/ui/Select';
 import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { FullscreenButton } from '../components/ui/FullscreenButton';
 import { Settings } from 'lucide-react';
 
 const getScore = (m: HistoricalMatch, p: 'p1' | 'p2') => {
@@ -533,10 +534,10 @@ export const History: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-war-dark text-slate-100 pb-16">
+    <div className="h-[100dvh] w-full bg-war-dark text-slate-100 flex flex-col overflow-hidden">
       {selectedMatch && <ScorecardModal match={selectedMatch} onClose={() => setSelectedMatch(null)} />}
 
-      <header className="sticky top-0 z-30 min-h-14 bg-war-dark/95 backdrop-blur border-b border-white/10">
+      <header className="shrink-0 bg-war-dark/95 backdrop-blur border-b border-white/10 z-30">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider uppercase text-white whitespace-nowrap">
@@ -549,6 +550,7 @@ export const History: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-1.5">
             <EditionSwitch value={editionFilter} onChange={setEditionFilter} includeAll compact />
+            <FullscreenButton />
             <button
               type="button"
               aria-label="Sync & Storage Settings"
@@ -568,7 +570,7 @@ export const History: React.FC = () => {
         </div>
       </header>
 
-      <div className="border-b border-white/10 bg-war-panel/60">
+      <div className="shrink-0 border-b border-white/10 bg-war-panel/60">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 flex gap-1.5 overflow-x-auto no-scrollbar">
           {[
             { id: 'leaderboard', label: 'Winrates' },
@@ -594,7 +596,8 @@ export const History: React.FC = () => {
         </div>
       </div>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5">
+      <main className="flex-1 overflow-y-auto overscroll-y-contain">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-5 pb-12">
       {loading ? (
         <div className="text-center text-slate-400 text-sm py-20">Loading match history...</div>
       ) : error ? (
@@ -977,6 +980,7 @@ export const History: React.FC = () => {
 
         </div>
       )}
+        </div>
       </main>
 
       <SheetSettingsModal 

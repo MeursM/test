@@ -1,11 +1,12 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole, ForceDisposition } from '../types';
+import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole, ForceDisposition, SecondaryMode } from '../types';
 import {
   DETACHMENT_STRATAGEMS,
   PRIMARY_SCORING,
   ELEVENTH_PRIMARY_RULE,
   PRIMARY_MISSION_NOTES_11TH,
   getEditionRules,
+  getSecondaryScoringRule,
   capRoundPrimary,
   capRoundSecondary,
   parseDetachments
@@ -17,6 +18,7 @@ import { ChevronDown, ChevronRight, Check, Search, X } from 'lucide-react';
 interface RoundInputProps {
   edition: Edition;
   playerRole: PlayerRole;
+  secondaryMode?: SecondaryMode;
   battleReady?: boolean;
   playerData: PlayerRoundData;
   playerName: string;
@@ -506,6 +508,7 @@ const ScoreControl: React.FC<{
 export const RoundInput: React.FC<RoundInputProps> = ({
   edition,
   playerRole,
+  secondaryMode = 'Tactical',
   battleReady,
   playerData,
   playerName,
@@ -523,6 +526,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   scoredSecondaries
 }) => {
   const rules = getEditionRules(edition);
+  const isFixedMode = secondaryMode === 'Fixed';
 
   const [isCpOpen, setIsCpOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
@@ -568,6 +572,17 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   }, [selectedDetachments, stratagemFilter]);
 
   const secondaryOptions = useMemo(() => {
+    if (isFixedMode) {
+      return rules.fixedEligible.map(s => {
+        const isRestrictedInR1 = roundNumber === 1 && rules.r1Restricted.includes(s);
+        return {
+          label: isRestrictedInR1 ? `(R1 N/A) ${s}` : s,
+          value: s,
+          disabled: isRestrictedInR1
+        };
+      });
+    }
+
     return rules.secondaries.map(s => {
       const isRestrictedInR1 = roundNumber === 1 && rules.r1Restricted.includes(s);
       const isAlreadyScored = scoredSecondaries.includes(s);
@@ -578,7 +593,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         disabled: isRestrictedInR1 || isAlreadyScored
       };
     });
-  }, [rules, roundNumber, scoredSecondaries]);
+  }, [rules, roundNumber, scoredSecondaries, isFixedMode]);
 
   const primaryRule =
     edition === '11th'
@@ -591,7 +606,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
       : primaryRule.description || '';
 
   const getSecondaryRule = (name: string): ScoringRule => {
-    return rules.secondaryScoring[name] || { type: 'manual' };
+    return getSecondaryScoringRule(edition, name, secondaryMode);
   };
 
   const updateField = (field: keyof PlayerRoundData, value: any) => {
@@ -735,15 +750,17 @@ export const RoundInput: React.FC<RoundInputProps> = ({
     : null;
 
   return (
-    <div className="bg-war-panel rounded-xl border border-white/10 p-4 sm:p-5 space-y-5">
+    <div className="bg-war-panel rounded-xl border border-white/10 p-3.5 sm:p-5 space-y-5 overflow-hidden">
       {/* Header Scoreboard Strip */}
       <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-white/10">
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-full">
           <h3 className={`font-display text-xl font-bold tracking-wide leading-tight truncate ${accentText}`}>
             {playerName || (isPlayer2 ? 'Player 2' : 'Player 1')}
           </h3>
           <div className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5 truncate">
             <span>{edition === '11th' ? `${playerRole} Deck` : playerRole}</span>
+            <span aria-hidden="true">·</span>
+            <span>{secondaryMode}</span>
             {detachmentName && (
               <>
                 <span aria-hidden="true">·</span>
@@ -833,34 +850,36 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         )}
 
         {/* Secondary 1 */}
-        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-2.5">
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex items-end gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
               <Select
-                label="Secondary 1"
+                label={isFixedMode ? 'Fixed Secondary 1' : 'Secondary 1'}
                 options={secondaryOptions}
-                placeholder="Select Secondary"
+                placeholder={isFixedMode ? 'Select Fixed Secondary' : 'Select Secondary'}
                 value={playerData.secondary1_name}
                 onChange={e => updateField('secondary1_name', e.target.value)}
               />
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
-              <input
-                type="checkbox"
-                checked={playerData.secondary1_discarded || false}
-                onChange={e => {
-                  const isDiscarded = e.target.checked;
-                  const cpChange = isDiscarded ? 1 : -1;
-                  onChange({
-                    ...playerData,
-                    secondary1_discarded: isDiscarded,
-                    cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                  });
-                }}
-                className="accent-war-red h-4 w-4"
-              />
-              <span className="whitespace-nowrap">Discard</span>
-            </label>
+            {!isFixedMode && (
+              <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
+                <input
+                  type="checkbox"
+                  checked={playerData.secondary1_discarded || false}
+                  onChange={e => {
+                    const isDiscarded = e.target.checked;
+                    const cpChange = isDiscarded ? 1 : -1;
+                    onChange({
+                      ...playerData,
+                      secondary1_discarded: isDiscarded,
+                      cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                    });
+                  }}
+                  className="accent-war-red h-4 w-4"
+                />
+                <span className="whitespace-nowrap">Discard</span>
+              </label>
+            )}
           </div>
           {renderSecondaryPointsBar(
             playerData.secondary1_name,
@@ -870,34 +889,36 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         </div>
 
         {/* Secondary 2 */}
-        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3.5 space-y-2.5">
-          <div className="flex items-end gap-2">
-            <div className="flex-1">
+        <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3 sm:p-3.5 space-y-2.5">
+          <div className="flex items-end gap-2 min-w-0">
+            <div className="flex-1 min-w-0">
               <Select
-                label="Secondary 2"
+                label={isFixedMode ? 'Fixed Secondary 2' : 'Secondary 2'}
                 options={secondaryOptions}
-                placeholder="Select Secondary"
+                placeholder={isFixedMode ? 'Select Fixed Secondary' : 'Select Secondary'}
                 value={playerData.secondary2_name}
                 onChange={e => updateField('secondary2_name', e.target.value)}
               />
             </div>
-            <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
-              <input
-                type="checkbox"
-                checked={playerData.secondary2_discarded || false}
-                onChange={e => {
-                  const isDiscarded = e.target.checked;
-                  const cpChange = isDiscarded ? 1 : -1;
-                  onChange({
-                    ...playerData,
-                    secondary2_discarded: isDiscarded,
-                    cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                  });
-                }}
-                className="accent-war-red h-4 w-4"
-              />
-              <span className="whitespace-nowrap">Discard</span>
-            </label>
+            {!isFixedMode && (
+              <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
+                <input
+                  type="checkbox"
+                  checked={playerData.secondary2_discarded || false}
+                  onChange={e => {
+                    const isDiscarded = e.target.checked;
+                    const cpChange = isDiscarded ? 1 : -1;
+                    onChange({
+                      ...playerData,
+                      secondary2_discarded: isDiscarded,
+                      cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                    });
+                  }}
+                  className="accent-war-red h-4 w-4"
+                />
+                <span className="whitespace-nowrap">Discard</span>
+              </label>
+            )}
           </div>
           {renderSecondaryPointsBar(
             playerData.secondary2_name,
@@ -906,9 +927,9 @@ export const RoundInput: React.FC<RoundInputProps> = ({
           )}
         </div>
 
-        {/* Secondary 3 (Redraw) */}
-        {(playerData.secondary1_discarded || playerData.secondary2_discarded) && (
-          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3.5 space-y-2.5">
+        {/* Secondary 3 (Redraw - Tactical Only) */}
+        {!isFixedMode && (playerData.secondary1_discarded || playerData.secondary2_discarded) && (
+          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3 sm:p-3.5 space-y-2.5">
             <Select
               label="Secondary 3 (Redraw)"
               options={secondaryOptions}
@@ -1159,7 +1180,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
             <div className="px-4 py-3.5 border-b border-white/10 flex items-start justify-between gap-3 bg-war-panel">
               <div className="min-w-0">
                 <div className="text-xs text-slate-400 font-medium">
-                  Round {roundNumber} · {activeSecondaryConfig.slotLabel}
+                  Round {roundNumber} · {activeSecondaryConfig.slotLabel} · {secondaryMode}
                 </div>
                 <h3 className="font-display text-lg font-bold text-white tracking-wide truncate mt-0.5">
                   {activeSecondaryConfig.name}
@@ -1199,6 +1220,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               <span className="text-xs font-mono tabular-nums text-slate-400">
                 Round Secondary: <strong className="text-white">{cappedRoundSec}</strong>
                 {rules.roundSecondaryCap ? `/${rules.roundSecondaryCap}` : ''} VP
+                {isFixedMode ? ' · Fixed (20 VP/card max)' : ''}
               </span>
               <button
                 type="button"
