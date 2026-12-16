@@ -1,8 +1,8 @@
 
 
-import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules, ForceDisposition, SecondaryMode } from './types';
+import { ArmyData, Stratagem, ScoringRule, Edition, EditionRules, ForceDisposition, SecondaryMode, PlayerRoundData } from './types';
 
-export const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyJyZQqTEfGVwGZKCA2dZKESNMv3OZW4TlFoE3_ZDIZxnI9b4yWHoFNoJRwSCzX94O4/exec';
+export const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbw1ilEdxEBxRbNKsB_g0avlAUnkHNTsncufmMeUf7zKAwF1RZ3dqYbu_IlftmaG4SPT/exec';
 
 export const PLAYERS = [
   "Dylan", "Michiel", "Stijn", "Maarten", "Sven", "Stef", "Steven","Sam"
@@ -1006,6 +1006,11 @@ export const capRoundSecondary = (rawRoundSecondary: number, edition?: Edition):
   return rules.roundSecondaryCap !== null
     ? Math.min(rules.roundSecondaryCap, rawRoundSecondary)
     : rawRoundSecondary;
+};
+
+export const getPlayerRoundSecondaryRaw = (p: PlayerRoundData): number => {
+  const carried = (p.carriedSecondaries || []).reduce((sum, s) => sum + (s.pts || 0), 0);
+  return carried + (p.secondary1_pts || 0) + (p.secondary2_pts || 0) + (p.secondary3_pts || 0);
 };
 
 export const DETACHMENT_STRATAGEMS: Record<string, Stratagem[]> = {

@@ -12,12 +12,23 @@ import {
   setPreferredEdition,
   getEditionRules,
   getSecondaryScoringRule,
+  getPlayerRoundSecondaryRaw,
   capRoundPrimary,
   capRoundSecondary,
   parseDetachments,
   formatDetachments
 } from '../constants';
-import { MatchState, INITIAL_PLAYER_ROUND, Edition, PlayerRole, PlayerRoundData, ForceDisposition, SecondaryMode } from '../types';
+import {
+  MatchState,
+  INITIAL_PLAYER_ROUND,
+  Edition,
+  PlayerRole,
+  PlayerRoundData,
+  RoundData,
+  CarriedSecondary,
+  ForceDisposition,
+  SecondaryMode
+} from '../types';
 import { submitMatchData, isDemoMode } from '../services/sheetsService';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
@@ -55,6 +66,102 @@ const buildInitialState = (edition?: Edition): MatchState => ({
   }))
 });
 
+const syncEleventhCarriedSecondaries = (
+  rounds: RoundData[],
+  player: 'p1' | 'p2',
+  edition: Edition,
+  mode: SecondaryMode
+): RoundData[] => {
+  if (edition !== '11th' || mode !== 'Tactical') {
+    return rounds.map(r => {
+      const p = r[player];
+      if (!p.carriedSecondaries || p.carriedSecondaries.length === 0) return r;
+      return { ...r, [player]: { ...p, carriedSecondaries: [] } };
+    });
+  }
+
+  let pendingCarry: CarriedSecondary[] = [];
+
+  return rounds.map((r, idx) => {
+    const p = r[player];
+    const existingByName = new Map<string, CarriedSecondary>();
+    (p.carriedSecondaries || []).forEach(c => {
+      if (c.name) existingByName.set(c.name, c);
+    });
+
+    const nextCarried: CarriedSecondary[] = pendingCarry.map(c => {
+      const prevEntry = existingByName.get(c.name);
+      return {
+        name: c.name,
+        pts: prevEntry ? Number(prevEntry.pts) || 0 : 0,
+        discarded: prevEntry ? !!prevEntry.discarded : false,
+        fromRound: c.fromRound
+      };
+    });
+
+    const roundNumber = r.roundNumber || idx + 1;
+    const nextPending: CarriedSecondary[] = [];
+    const seenNames = new Set<string>();
+
+    const pushCarryCandidate = (candidate: CarriedSecondary) => {
+      if (!candidate.name || seenNames.has(candidate.name)) return;
+      if ((candidate.pts || 0) === 0 && !candidate.discarded) {
+        seenNames.add(candidate.name);
+        nextPending.push({
+          name: candidate.name,
+          pts: 0,
+          discarded: false,
+          fromRound: candidate.fromRound
+        });
+      }
+    };
+
+    nextCarried.forEach(pushCarryCandidate);
+    if (p.secondary1_name) {
+      pushCarryCandidate({
+        name: p.secondary1_name,
+        pts: p.secondary1_pts,
+        discarded: !!p.secondary1_discarded,
+        fromRound: roundNumber
+      });
+    }
+    if (p.secondary2_name) {
+      pushCarryCandidate({
+        name: p.secondary2_name,
+        pts: p.secondary2_pts,
+        discarded: !!p.secondary2_discarded,
+        fromRound: roundNumber
+      });
+    }
+
+    pendingCarry = nextPending;
+
+    return {
+      ...r,
+      [player]: {
+        ...p,
+        carriedSecondaries: nextCarried
+      }
+    };
+  });
+};
+
+const syncMatchCarryOvers = (state: MatchState): MatchState => {
+  let rounds = syncEleventhCarriedSecondaries(
+    state.rounds,
+    'p1',
+    state.edition,
+    state.p1SecondaryMode || 'Tactical'
+  );
+  rounds = syncEleventhCarriedSecondaries(
+    rounds,
+    'p2',
+    state.edition,
+    state.p2SecondaryMode || 'Tactical'
+  );
+  return { ...state, rounds };
+};
+
 export const MatchLogger: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -86,6 +193,7 @@ export const MatchLogger: React.FC = () => {
               secondary2_discarded: !!r.p1.secondary2Discarded,
               secondary3_name: r.p1.secondary3Name || '',
               secondary3_pts: Number(r.p1.secondary3Pts) || 0,
+              carriedSecondaries: Array.isArray(r.p1.carriedSecondaries) ? r.p1.carriedSecondaries : [],
               challenger: Number(r.p1.challenger) || 0,
               cpUsed: Number(r.p1.cpUsed) || 0,
               cpEarnedArmy: [String(r.p1.cpEarned || 0)]
@@ -101,6 +209,7 @@ export const MatchLogger: React.FC = () => {
               secondary2_discarded: !!r.p2.secondary2Discarded,
               secondary3_name: r.p2.secondary3Name || '',
               secondary3_pts: Number(r.p2.secondary3Pts) || 0,
+              carriedSecondaries: Array.isArray(r.p2.carriedSecondaries) ? r.p2.carriedSecondaries : [],
               challenger: Number(r.p2.challenger) || 0,
               cpUsed: Number(r.p2.cpUsed) || 0,
               cpEarnedArmy: [String(r.p2.cpEarned || 0)]
@@ -108,7 +217,7 @@ export const MatchLogger: React.FC = () => {
           }))
         : base.rounds;
 
-      return {
+      return syncMatchCarryOvers({
         ...base,
         edition: m.edition || '10th',
         player1: m.player1,
@@ -133,19 +242,19 @@ export const MatchLogger: React.FC = () => {
         roundIndex: m.roundIndex,
         bracketType: m.bracketType,
         rounds
-      };
+      });
     }
 
     if (incomingState) {
       const base = buildInitialState(incomingState.edition || getPreferredEdition());
-      return { ...base, ...incomingState };
+      return syncMatchCarryOvers({ ...base, ...incomingState });
     }
 
     const saved = localStorage.getItem('battleforge_match_v1');
     if (saved) {
       const parsed = JSON.parse(saved);
       const base = buildInitialState(parsed.edition || '10th');
-      return {
+      return syncMatchCarryOvers({
         ...base,
         ...parsed,
         edition: parsed.edition || '10th',
@@ -153,7 +262,7 @@ export const MatchLogger: React.FC = () => {
         p2Role: parsed.p2Role || 'Defender',
         p1SecondaryMode: parsed.p1SecondaryMode || 'Tactical',
         p2SecondaryMode: parsed.p2SecondaryMode || 'Tactical'
-      };
+      });
     }
     return buildInitialState(getPreferredEdition());
   });
@@ -179,6 +288,7 @@ export const MatchLogger: React.FC = () => {
         p.secondary1_pts > 0 ||
         p.secondary2_pts > 0 ||
         p.secondary3_pts > 0 ||
+        (p.carriedSecondaries?.some(c => c.pts > 0 || c.discarded) ?? false) ||
         p.challenger > 0 ||
         p.cpUsed > 0 ||
         p.stratagems.length > 0;
@@ -227,6 +337,13 @@ export const MatchLogger: React.FC = () => {
         next.secondary3_pts = 0;
         clearedItemsCount++;
       }
+      if (next.carriedSecondaries && next.carriedSecondaries.length > 0) {
+        if (nextEdition === '10th') {
+          next.carriedSecondaries = [];
+        } else {
+          next.carriedSecondaries = next.carriedSecondaries.filter(c => validSecondaries.has(c.name));
+        }
+      }
 
       if (next.stratagems.length > 0) {
         let refundedCp = 0;
@@ -256,7 +373,13 @@ export const MatchLogger: React.FC = () => {
             ? getPrimaryMissionForDisposition(prev.p1ForceDisposition, prev.p2ForceDisposition)
             : '';
 
-      return {
+      const sanitizedRounds = prev.rounds.map(r => ({
+        ...r,
+        p1: sanitizePlayer(r.p1, prev.detachmentP1),
+        p2: sanitizePlayer(r.p2, prev.detachmentP2)
+      }));
+
+      return syncMatchCarryOvers({
         ...prev,
         edition: nextEdition,
         primaryMission: nextPrimaryMission,
@@ -268,12 +391,8 @@ export const MatchLogger: React.FC = () => {
           nextEdition === '10th'
             ? formatDetachments(parseDetachments(prev.detachmentP2).slice(0, 1))
             : prev.detachmentP2,
-        rounds: prev.rounds.map(r => ({
-          ...r,
-          p1: sanitizePlayer(r.p1, prev.detachmentP1),
-          p2: sanitizePlayer(r.p2, prev.detachmentP2)
-        }))
-      };
+        rounds: sanitizedRounds
+      });
     });
 
     if (clearedItemsCount > 0) {
@@ -351,6 +470,7 @@ export const MatchLogger: React.FC = () => {
           p.secondary2_discarded = false;
           p.secondary3_name = '';
           p.secondary3_pts = 0;
+          p.carriedSecondaries = [];
         } else {
           p.secondary1_pts = sanitizePts(p.secondary1_name, p.secondary1_pts);
           p.secondary2_pts = sanitizePts(p.secondary2_name, p.secondary2_pts);
@@ -358,10 +478,12 @@ export const MatchLogger: React.FC = () => {
         return { ...r, [player]: p };
       });
 
+      const syncedRounds = syncEleventhCarriedSecondaries(nextRounds, player, prev.edition, mode);
+
       return {
         ...prev,
         ...(player === 'p1' ? { p1SecondaryMode: mode } : { p2SecondaryMode: mode }),
-        rounds: nextRounds
+        rounds: syncedRounds
       };
     });
   };
@@ -398,7 +520,8 @@ export const MatchLogger: React.FC = () => {
         }
         return r;
       });
-      return { ...prev, rounds: newRounds };
+      const syncedRounds = syncEleventhCarriedSecondaries(newRounds, player, prev.edition, mode);
+      return { ...prev, rounds: syncedRounds };
     });
   };
 
@@ -437,12 +560,17 @@ export const MatchLogger: React.FC = () => {
     for (let i = 0; i < roundNum - 1; i++) {
       const r = matchData.rounds[i][player];
       primary += capRoundPrimary(r.primary, matchData.edition);
-      const rawRoundSec = r.secondary1_pts + r.secondary2_pts + (r.secondary3_pts || 0);
+      const rawRoundSec = getPlayerRoundSecondaryRaw(r);
       secondary += capRoundSecondary(rawRoundSec, matchData.edition);
 
       if (r.secondary1_name && (r.secondary1_pts > 0 || r.secondary1_discarded)) scoredSecondaries.add(r.secondary1_name);
       if (r.secondary2_name && (r.secondary2_pts > 0 || r.secondary2_discarded)) scoredSecondaries.add(r.secondary2_name);
       if (r.secondary3_name && r.secondary3_pts > 0) scoredSecondaries.add(r.secondary3_name);
+      (r.carriedSecondaries || []).forEach(c => {
+        if (c.name && (c.pts > 0 || c.discarded)) {
+          scoredSecondaries.add(c.name);
+        }
+      });
     }
     return { primary, secondary, scoredSecondaries: Array.from(scoredSecondaries) };
   };
@@ -455,11 +583,11 @@ export const MatchLogger: React.FC = () => {
 
     matchData.rounds.forEach(r => {
       p1Prim += capRoundPrimary(r.p1.primary, matchData.edition);
-      p1Sec += capRoundSecondary(r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0), matchData.edition);
+      p1Sec += capRoundSecondary(getPlayerRoundSecondaryRaw(r.p1), matchData.edition);
       p1Chal += r.p1.challenger;
 
       p2Prim += capRoundPrimary(r.p2.primary, matchData.edition);
-      p2Sec += capRoundSecondary(r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0), matchData.edition);
+      p2Sec += capRoundSecondary(getPlayerRoundSecondaryRaw(r.p2), matchData.edition);
       p2Chal += r.p2.challenger;
     });
 

@@ -273,7 +273,7 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({ isOpen, 
                       <span className="text-[11px] text-slate-400 leading-snug">
                         Use the deployed Web App Exec URL (not the spreadsheet URL).
                       </span>
-                      {scriptUrl === '' && (
+                      {FALLBACK_URL && scriptUrl.trim() !== FALLBACK_URL && (
                         <button 
                           type="button"
                           onClick={() => setScriptUrl(FALLBACK_URL)} 
@@ -376,13 +376,22 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({ isOpen, 
                 </p>
               </div>
 
+              <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 leading-relaxed space-y-1">
+                <span className="font-semibold text-amber-100 block">
+                  Separate 10th &amp; 11th Edition Tabs
+                </span>
+                <p>
+                  Your existing <span className="font-semibold text-white">Match Data</span> tab stays 100% untouched for 10th Edition (exact 16-column round layout). New 11th Edition games automatically create and save to a dedicated <span className="font-semibold text-white">Match Data 11th</span> tab with 4 secondary slots per round and <span className="font-semibold text-white">RawRoundsJSON</span>. Copy the code below and deploy a <span className="font-semibold text-white">New version</span> in Apps Script.
+                </p>
+              </div>
+
               {/* Wizard Steps */}
               <div className="space-y-3">
                 <div className="flex gap-3 items-start">
                   <div className="w-6 h-6 rounded-full bg-war-red text-white font-mono flex items-center justify-center font-bold shrink-0 text-xs">1</div>
                   <div>
-                    <span className="font-semibold text-white block text-xs">Create Your Master Sheet</span>
-                    <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">Open a Google Sheet with tabs named <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">Matches</span>, <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">RoundsDetail</span>, and <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">Tournaments</span>.</p>
+                    <span className="font-semibold text-white block text-xs">Keep Match Data &amp; Auto-Create Match Data 11th</span>
+                    <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">Keep your existing <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">Match Data</span> (10th Edition) and <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">Tournaments</span> tabs. The script automatically creates and formats <span className="font-mono text-slate-200 bg-war-surface px-1.5 py-0.5 rounded border border-white/10">Match Data 11th</span> on your first 11th Edition match.</p>
                   </div>
                 </div>
 
@@ -403,7 +412,7 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({ isOpen, 
                     <button 
                       type="button"
                       onClick={copyAppsScriptCode}
-                      className="mt-2 min-h-[34px] inline-flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 font-medium bg-amber-500/10 px-3 rounded-lg border border-amber-500/25"
+                      className="mt-2 min-h-[40px] inline-flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 font-medium bg-amber-500/10 px-3.5 rounded-lg border border-amber-500/25"
                     >
                       {copiedScript ? (
                         <>
@@ -423,9 +432,9 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({ isOpen, 
                 <div className="flex gap-3 items-start">
                   <div className="w-6 h-6 rounded-full bg-war-red text-white font-mono flex items-center justify-center font-bold shrink-0 text-xs">4</div>
                   <div>
-                    <span className="font-semibold text-white block text-xs">Deploy as Web App</span>
+                    <span className="font-semibold text-white block text-xs">Deploy or Update Web App</span>
                     <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">
-                      Click <span className="text-slate-200 font-medium">Deploy</span> &rarr; <span className="text-slate-200 font-medium">New Deployment</span>, choose <span className="text-slate-200 font-medium">Web App</span>, set Execute as <span className="text-slate-200 font-medium">Me</span>, and Who has access to <span className="text-slate-200 font-medium">Anyone</span>. Paste the generated Web App URL in the Storage Mode tab.
+                      Click <span className="text-slate-200 font-medium">Deploy</span> &rarr; <span className="text-slate-200 font-medium">Manage deployments</span> &rarr; <span className="text-slate-200 font-medium">Edit</span> &rarr; <span className="text-slate-200 font-medium">New version</span> (or <span className="text-slate-200 font-medium">New Deployment</span>), choose <span className="text-slate-200 font-medium">Web App</span>, Execute as <span className="text-slate-200 font-medium">Me</span>, Access <span className="text-slate-200 font-medium">Anyone</span>.
                     </p>
                   </div>
                 </div>
@@ -453,24 +462,23 @@ export const SheetSettingsModal: React.FC<SheetSettingsModalProps> = ({ isOpen, 
   );
 };
 
-// Apps Script Web Code block strictly representing doPost schemas
+// Apps Script Web Code: preserves 10th Edition "Match Data" (16 cols/round) and adds "Match Data 11th" + "Tournaments"
 const APPS_SCRIPT_CODE = `// Google Apps Script Database Engine for Battleforge 40k app
 // Paste this code inside Google Sheets -> Extensions -> Apps Script
 
+var SHEET_NAME_10TH = "Match Data";
+var SHEET_NAME_11TH = "Match Data 11th";
+var TOURNAMENT_SHEET_NAME = "Tournaments";
+
 function doGet(e) {
-  var action = e.parameter.action;
-  
-  if (action === "getHistory") {
-    return ContentService.createTextOutput(JSON.stringify(getMatchHistory()))
-      .setMimeType(ContentService.MimeType.JSON);
-  }
-  
+  var action = e && e.parameter ? e.parameter.action : "";
+
   if (action === "getTournaments") {
     return ContentService.createTextOutput(JSON.stringify(getTournamentsList()))
       .setMimeType(ContentService.MimeType.JSON);
   }
-  
-  return ContentService.createTextOutput(JSON.stringify({ status: "ok", message: "Battleforge Web Service Online!" }))
+
+  return ContentService.createTextOutput(JSON.stringify(getMatchHistory()))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -478,203 +486,653 @@ function doPost(e) {
   try {
     var rawData = e.postData.contents;
     var data = JSON.parse(rawData);
-    
-    // Check if it's a special action like saveTournament
+
     if (data.action === "saveTournament") {
       saveTournamentData(data.tournamentId, data.data);
       return ContentService.createTextOutput(JSON.stringify({ success: true }))
         .setMimeType(ContentService.MimeType.JSON);
     }
-    
+
     if (data.action === "deleteTournament") {
       deleteTournamentData(data.tournamentId);
       return ContentService.createTextOutput(JSON.stringify({ success: true }))
         .setMimeType(ContentService.MimeType.JSON);
     }
-    
-    // Otherwise, treat as a Standard Match Submission
-    addMatchToSheet(data);
-    return ContentService.createTextOutput(JSON.stringify({ success: true }))
-      .setMimeType(ContentService.MimeType.JSON);
-      
+
+    var isEleventh = data.edition === "11th" || String(data.primaryMission || "").indexOf("ED:11th") !== -1;
+    var newId = isEleventh ? add11thMatchToSheet(data) : add10thMatchToSheet(data);
+
+    return ContentService.createTextOutput(JSON.stringify({
+      result: "Success",
+      success: true,
+      edition: isEleventh ? "11th" : "10th",
+      id: newId
+    })).setMimeType(ContentService.MimeType.JSON);
   } catch (error) {
-    return ContentService.createTextOutput(JSON.stringify({ success: false, error: error.toString() }))
-      .setMimeType(ContentService.MimeType.JSON);
+    return ContentService.createTextOutput(JSON.stringify({
+      result: "Error",
+      success: false,
+      error: error.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
   }
 }
 
-// Add match to sheet (Transforms flat data elements back)
-function addMatchToSheet(data) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Matches") || ss.insertSheet("Matches");
-  
-  // Set up header if empty
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow([
-      "Date", "Points Limit", "Primary Mission", "Game Mode", 
-      "Player 1 Name", "Player 1 Faction", "Player 1 Detachment", 
-      "Player 2 Name", "Player 2 Faction", "Player 2 Detachment",
-      "Player 1 Final Score", "Player 2 Final Score"
-    ]);
+function parseCarriedList(val) {
+  if (Array.isArray(val)) return val;
+  if (typeof val === "string" && val.trim()) {
+    try {
+      var parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
   }
-  
-  // Calculate scores
-  var p1Score = calculateScore(data, "p1");
-  var p2Score = calculateScore(data, "p2");
-  
-  sheet.appendRow([
-    new Date(),               // Date
-    data.points,              // Points Limit
-    data.primaryMission,      // Primary Mission (includes custom tags)
-    data.gameMode || "Tournament", // Game Mode
-    data.player1,             // Player 1 Name
-    data.army1,               // Player 1 Faction
-    data.detachmentP1 || "",  // Player 1 Detachment
-    data.player2,             // Player 2 Name
-    data.army2,               // Player 2 Faction
-    data.detachmentP2 || "",  // Player 2 Detachment
-    p1Score,                  // P1 Score
-    p2Score                   // P2 Score
-  ]);
-  
-  // Store raw JSON rounds description in "RoundsDetail" sheet for rich histories
-  var roundsSheet = ss.getSheetByName("RoundsDetail") || ss.insertSheet("RoundsDetail");
-  if (roundsSheet.getLastRow() === 0) {
-    roundsSheet.appendRow(["Match Date", "Player1", "Player2", "RawRoundsJSON"]);
-  }
-  
-  // Extract rounds details
+  return [];
+}
+
+function isYesVal(v) {
+  if (v === true) return true;
+  var s = String(v === null || v === undefined ? "" : v).trim().toUpperCase();
+  return s === "YES" || s === "TRUE";
+}
+
+function buildRawRoundsPayload(data) {
   var rawRounds = [];
   for (var r = 1; r <= 5; r++) {
+    var p1Carried = parseCarriedList(data["p1_carried_secondaries_" + r]);
+    var p2Carried = parseCarriedList(data["p2_carried_secondaries_" + r]);
     rawRounds.push({
       round: r,
       p1: {
-        primary: data["p1_primary_" + r] || 0,
-        secondary: data["p1_secondary_" + r] || 0,
+        primary: Number(data["p1_primary_" + r]) || 0,
+        secondary: Number(data["p1_secondary_" + r]) || 0,
         secondary1Name: data["p1_secondary1_name_" + r] || "",
-        secondary1Pts: data["p1_secondary1_pts_" + r] || 0,
-        secondary1Discarded: data["p1_secondary1_discarded_" + r] || false,
+        secondary1Pts: Number(data["p1_secondary1_pts_" + r]) || 0,
+        secondary1Discarded: !!data["p1_secondary1_discarded_" + r],
         secondary2Name: data["p1_secondary2_name_" + r] || "",
-        secondary2Pts: data["p1_secondary2_pts_" + r] || 0,
-        secondary2Discarded: data["p1_secondary2_discarded_" + r] || false,
+        secondary2Pts: Number(data["p1_secondary2_pts_" + r]) || 0,
+        secondary2Discarded: !!data["p1_secondary2_discarded_" + r],
         secondary3Name: data["p1_secondary3_name_" + r] || "",
-        secondary3Pts: data["p1_secondary3_pts_" + r] || 0,
-        challenger: data["p1_challenger_" + r] || 0,
-        cpEarned: data["p1_cp_earned_" + r] || 0,
-        cpUsed: data["p1_cp_used_" + r] || 0
+        secondary3Pts: Number(data["p1_secondary3_pts_" + r]) || 0,
+        carriedSecondaries: p1Carried,
+        challenger: Number(data["p1_challenger_" + r]) || 0,
+        cpEarned: Number(data["p1_cp_earned_" + r]) || 0,
+        cpUsed: Number(data["p1_cp_used_" + r]) || 0
       },
       p2: {
-        primary: data["p2_primary_" + r] || 0,
-        secondary: data["p2_secondary_" + r] || 0,
+        primary: Number(data["p2_primary_" + r]) || 0,
+        secondary: Number(data["p2_secondary_" + r]) || 0,
         secondary1Name: data["p2_secondary1_name_" + r] || "",
-        secondary1Pts: data["p2_secondary1_pts_" + r] || 0,
-        secondary1Discarded: data["p2_secondary1_discarded_" + r] || false,
+        secondary1Pts: Number(data["p2_secondary1_pts_" + r]) || 0,
+        secondary1Discarded: !!data["p2_secondary1_discarded_" + r],
         secondary2Name: data["p2_secondary2_name_" + r] || "",
-        secondary2Pts: data["p2_secondary2_pts_" + r] || 0,
-        secondary2Discarded: data["p2_secondary2_discarded_" + r] || false,
+        secondary2Pts: Number(data["p2_secondary2_pts_" + r]) || 0,
+        secondary2Discarded: !!data["p2_secondary2_discarded_" + r],
         secondary3Name: data["p2_secondary3_name_" + r] || "",
-        secondary3Pts: data["p2_secondary3_pts_" + r] || 0,
-        challenger: data["p2_challenger_" + r] || 0,
-        cpEarned: data["p2_cp_earned_" + r] || 0,
-        cpUsed: data["p2_cp_used_" + r] || 0
+        secondary3Pts: Number(data["p2_secondary3_pts_" + r]) || 0,
+        carriedSecondaries: p2Carried,
+        challenger: Number(data["p2_challenger_" + r]) || 0,
+        cpEarned: Number(data["p2_cp_earned_" + r]) || 0,
+        cpUsed: Number(data["p2_cp_used_" + r]) || 0
       }
     });
   }
-  
-  roundsSheet.appendRow([
-    new Date(),
-    data.player1,
-    data.player2,
-    JSON.stringify(rawRounds)
-  ]);
+  return rawRounds;
 }
 
-function calculateScore(data, prefix) {
+function calculateScore(data, prefix, isEleventh) {
   var primary = 0;
   var secondary = 0;
   var challenger = 0;
+
   for (var r = 1; r <= 5; r++) {
-    primary += Number(data[prefix + "_primary_" + r]) || 0;
-    secondary += Number(data[prefix + "_secondary_" + r]) || 0;
+    var roundPrim = Number(data[prefix + "_primary_" + r]) || 0;
+    var carried = parseCarriedList(data[prefix + "_carried_secondaries_" + r]);
+    var carriedSum = 0;
+    for (var c = 0; c < carried.length; c++) {
+      carriedSum += Number(carried[c] && carried[c].pts) || 0;
+    }
+    var cardSum =
+      carriedSum +
+      (Number(data[prefix + "_secondary1_pts_" + r]) || 0) +
+      (Number(data[prefix + "_secondary2_pts_" + r]) || 0) +
+      (Number(data[prefix + "_secondary3_pts_" + r]) || 0);
+    var roundSec = Math.max(Number(data[prefix + "_secondary_" + r]) || 0, cardSum);
+
+    if (isEleventh) {
+      primary += Math.min(15, roundPrim);
+      secondary += Math.min(15, roundSec);
+    } else {
+      primary += roundPrim;
+      secondary += roundSec;
+    }
     challenger += Number(data[prefix + "_challenger_" + r]) || 0;
   }
+
+  if (isEleventh) {
+    var brKey = prefix === "p1" ? "p1BattleReady" : "p2BattleReady";
+    var hasBr = data[brKey] === true || isYesVal(data[brKey]);
+    return Math.min(45, primary) + Math.min(45, secondary) + challenger + (hasBr ? 10 : 0);
+  }
+
   return Math.min(50, primary) + Math.min(40, secondary) + challenger;
 }
 
-// History Reader
-function getMatchHistory() {
+// ============================================================================
+// 10TH EDITION: "Match Data" (Exact Original 16-Col-Per-Round Layout)
+// ============================================================================
+function add10thMatchToSheet(data) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Matches");
+  var sheet = ss.getSheetByName(SHEET_NAME_10TH) || ss.insertSheet(SHEET_NAME_10TH);
+
+  var nextId = 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var val = sheet.getRange(lastRow, 1).getValue();
+    if (typeof val === "number") nextId = val + 1;
+  } else if (lastRow === 0) {
+    sheet.appendRow(["ID", "Date", "Points", "Player 1", "Army 1", "Detachment 1", "Player 2", "Army 2", "Detachment 2"]);
+  }
+
+  // 1. Metadata (Cols 0..8)
+  var row = [
+    nextId, new Date(), data.points,
+    data.player1, data.army1, data.detachmentP1 || "",
+    data.player2, data.army2, data.detachmentP2 || ""
+  ];
+
+  // 2. Round Points - 12 cols per round (Cols 9..68)
+  for (var i = 1; i <= 5; i++) {
+    row.push(
+      data["p1_primary_" + i] || 0,
+      data["p1_secondary1_pts_" + i] || 0,
+      data["p1_secondary2_pts_" + i] || 0,
+      data["p1_challenger_" + i] || 0,
+      data["p1_cp_earned_" + i] || 0,
+      data["p1_cp_used_" + i] || 0,
+
+      data["p2_primary_" + i] || 0,
+      data["p2_secondary1_pts_" + i] || 0,
+      data["p2_secondary2_pts_" + i] || 0,
+      data["p2_challenger_" + i] || 0,
+      data["p2_cp_earned_" + i] || 0,
+      data["p2_cp_used_" + i] || 0
+    );
+  }
+
+  // 3. Mission Name (Col 69)
+  row.push(data.primaryMission || "");
+
+  // 4. Mission Names & Details - 16 cols per round (Cols 70..149)
+  for (var j = 1; j <= 5; j++) {
+    // Player 1 (8 columns)
+    row.push(data["p1_secondary1_name_" + j] || "");
+    row.push(data["p1_secondary2_name_" + j] || "");
+    row.push(data["p1_secondary3_name_" + j] || "");
+    row.push(data["p1_secondary3_pts_" + j] || 0);
+    row.push(data["p1_secondary1_discarded_" + j] ? "YES" : "NO");
+    row.push(data["p1_secondary2_discarded_" + j] ? "YES" : "NO");
+    row.push(Array.isArray(data["p1_stratagems_" + j]) ? data["p1_stratagems_" + j].join(", ") : "");
+    row.push(Array.isArray(data["p1_cp_army_" + j]) ? data["p1_cp_army_" + j].join(", ") : "");
+
+    // Player 2 (8 columns)
+    row.push(data["p2_secondary1_name_" + j] || "");
+    row.push(data["p2_secondary2_name_" + j] || "");
+    row.push(data["p2_secondary3_name_" + j] || "");
+    row.push(data["p2_secondary3_pts_" + j] || 0);
+    row.push(data["p2_secondary1_discarded_" + j] ? "YES" : "NO");
+    row.push(data["p2_secondary2_discarded_" + j] ? "YES" : "NO");
+    row.push(Array.isArray(data["p2_stratagems_" + j]) ? data["p2_stratagems_" + j].join(", ") : "");
+    row.push(Array.isArray(data["p2_cp_army_" + j]) ? data["p2_cp_army_" + j].join(", ") : "");
+  }
+
+  sheet.appendRow(row);
+  return nextId;
+}
+
+function read10thMatches() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME_10TH);
   if (!sheet) return [];
-  
-  var values = sheet.getDataRange().getValues();
-  if (values.length <= 1) return []; 
-  
-  var roundsSheet = ss.getSheetByName("RoundsDetail");
-  var roundsMap = {};
-  if (roundsSheet) {
-    try {
-      var roundsData = roundsSheet.getDataRange().getValues();
-      for (var r = 1; r < roundsData.length; r++) {
-        var key = roundsData[r][1] + "||" + roundsData[r][2]; 
-        roundsMap[key] = roundsData[r][3]; 
-      }
-    } catch(err) {}
-  }
-  
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
   var matches = [];
-  for (var i = 1; i < values.length; i++) {
-    var row = values[i];
-    var p1 = row[4];
-    var p2 = row[7];
-    var rKey = p1 + "||" + p2;
-    var rawRoundsDetail = [];
-    if (roundsMap[rKey]) {
-      try {
-        rawRoundsDetail = JSON.parse(roundsMap[rKey]);
-      } catch (e) {}
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    if (!row[3] || !row[6]) continue;
+
+    var missionStr = String(row[69] || "");
+    var isTagged11th = missionStr.indexOf("ED:11th") !== -1;
+
+    var match = {
+      id: row[0],
+      date: row[1],
+      edition: isTagged11th ? "11th" : "10th",
+      points: row[2],
+      player1: row[3],
+      army1: row[4],
+      detachment1: row[5],
+      player2: row[6],
+      army2: row[7],
+      detachment2: row[8],
+      mission: row[69],
+      rawRounds: []
+    };
+
+    var col = 9;
+    var nameCol = 70;
+
+    for (var r = 1; r <= 5; r++) {
+      var p1Prim = Number(row[col]) || 0;
+      var p1S1Pts = Number(row[col + 1]) || 0;
+      var p1S2Pts = Number(row[col + 2]) || 0;
+      var p1Chal = Number(row[col + 3]) || 0;
+      var p1CpEarned = Number(row[col + 4]) || 0;
+      var p1CpUsed = Number(row[col + 5]) || 0;
+
+      var p2Prim = Number(row[col + 6]) || 0;
+      var p2S1Pts = Number(row[col + 7]) || 0;
+      var p2S2Pts = Number(row[col + 8]) || 0;
+      var p2Chal = Number(row[col + 9]) || 0;
+      var p2CpEarned = Number(row[col + 10]) || 0;
+      var p2CpUsed = Number(row[col + 11]) || 0;
+
+      var p1S1Name = row[nameCol] || "";
+      var p1S2Name = row[nameCol + 1] || "";
+      var p1S3Name = row[nameCol + 2] || "";
+      var p1S3Pts = Number(row[nameCol + 3]) || 0;
+      var p1S1Disc = isYesVal(row[nameCol + 4]);
+      var p1S2Disc = isYesVal(row[nameCol + 5]);
+
+      var p2S1Name = row[nameCol + 8] || "";
+      var p2S2Name = row[nameCol + 9] || "";
+      var p2S3Name = row[nameCol + 10] || "";
+      var p2S3Pts = Number(row[nameCol + 11]) || 0;
+      var p2S1Disc = isYesVal(row[nameCol + 12]);
+      var p2S2Disc = isYesVal(row[nameCol + 13]);
+
+      match.rawRounds.push({
+        round: r,
+        p1: {
+          primary: p1Prim,
+          secondary1Name: p1S1Name,
+          secondary1Pts: p1S1Pts,
+          secondary1Discarded: p1S1Disc,
+          secondary2Name: p1S2Name,
+          secondary2Pts: p1S2Pts,
+          secondary2Discarded: p1S2Disc,
+          secondary3Name: p1S3Name,
+          secondary3Pts: p1S3Pts,
+          carriedSecondaries: [],
+          secondary: p1S1Pts + p1S2Pts + p1S3Pts,
+          challenger: p1Chal,
+          cpEarned: p1CpEarned,
+          cpUsed: p1CpUsed
+        },
+        p2: {
+          primary: p2Prim,
+          secondary1Name: p2S1Name,
+          secondary1Pts: p2S1Pts,
+          secondary1Discarded: p2S1Disc,
+          secondary2Name: p2S2Name,
+          secondary2Pts: p2S2Pts,
+          secondary2Discarded: p2S2Disc,
+          secondary3Name: p2S3Name,
+          secondary3Pts: p2S3Pts,
+          carriedSecondaries: [],
+          secondary: p2S1Pts + p2S2Pts + p2S3Pts,
+          challenger: p2Chal,
+          cpEarned: p2CpEarned,
+          cpUsed: p2CpUsed
+        }
+      });
+
+      col += 12;
+      nameCol += 16;
     }
-    
-    matches.push({
-      date: row[0],
-      points: row[1],
-      mission: row[2],
-      gameMode: row[3],
-      player1: p1,
-      army1: row[5],
-      detachment1: row[6],
-      player2: p2,
-      army2: row[8],
-      detachment2: row[9],
-      p1Score: row[10],
-      p2Score: row[11],
-      rawRounds: rawRoundsDetail
-    });
+
+    matches.push(match);
   }
-  
+
   return matches;
 }
 
-// Tournament Manager
+// ============================================================================
+// 11TH EDITION: "Match Data 11th" (Reorganized Wide Schema + 4 Slots + JSON)
+// ============================================================================
+function build11thHeaders() {
+  var headers = [
+    "ID", "Date", "Points", "Game Mode", "Mission",
+    "P1 Name", "P1 Army", "P1 Detachment", "P1 Role", "P1 Force Disposition", "P1 Secondary Mode", "P1 Battle Ready", "P1 Final Score",
+    "P2 Name", "P2 Army", "P2 Detachment", "P2 Role", "P2 Force Disposition", "P2 Secondary Mode", "P2 Battle Ready", "P2 Final Score"
+  ];
+
+  var prefixes = ["P1", "P2"];
+  for (var r = 1; r <= 5; r++) {
+    for (var p = 0; p < prefixes.length; p++) {
+      var px = prefixes[p];
+      headers.push(
+        "R" + r + " " + px + " Prim",
+        "R" + r + " " + px + " Sec Total",
+        "R" + r + " " + px + " Chal",
+        "R" + r + " " + px + " CP+",
+        "R" + r + " " + px + " CP-",
+        "R" + r + " " + px + " Strats",
+        "R" + r + " " + px + " CP Earners"
+      );
+      for (var s = 1; s <= 4; s++) {
+        headers.push(
+          "R" + r + " " + px + " S" + s + " Name",
+          "R" + r + " " + px + " S" + s + " Pts",
+          "R" + r + " " + px + " S" + s + " Disc"
+        );
+      }
+    }
+  }
+
+  headers.push("RawRoundsJSON", "MetaJSON");
+  return headers;
+}
+
+function collectPlayerRoundSlots(data, prefix, roundNum) {
+  var slots = [];
+  var seen = {};
+  var carried = parseCarriedList(data[prefix + "_carried_secondaries_" + roundNum]);
+
+  for (var c = 0; c < carried.length; c++) {
+    var item = carried[c];
+    if (!item || !item.name) continue;
+    var key = String(item.name);
+    seen[key] = true;
+    slots.push({
+      name: key,
+      pts: Number(item.pts) || 0,
+      discarded: !!item.discarded
+    });
+  }
+
+  var s1Name = String(data[prefix + "_secondary1_name_" + roundNum] || "");
+  if (s1Name && !seen[s1Name]) {
+    seen[s1Name] = true;
+    slots.push({
+      name: s1Name,
+      pts: Number(data[prefix + "_secondary1_pts_" + roundNum]) || 0,
+      discarded: !!data[prefix + "_secondary1_discarded_" + roundNum]
+    });
+  }
+
+  var s2Name = String(data[prefix + "_secondary2_name_" + roundNum] || "");
+  if (s2Name && !seen[s2Name]) {
+    seen[s2Name] = true;
+    slots.push({
+      name: s2Name,
+      pts: Number(data[prefix + "_secondary2_pts_" + roundNum]) || 0,
+      discarded: !!data[prefix + "_secondary2_discarded_" + roundNum]
+    });
+  }
+
+  var s3Name = String(data[prefix + "_secondary3_name_" + roundNum] || "");
+  if (s3Name && !seen[s3Name]) {
+    seen[s3Name] = true;
+    slots.push({
+      name: s3Name,
+      pts: Number(data[prefix + "_secondary3_pts_" + roundNum]) || 0,
+      discarded: false
+    });
+  }
+
+  return slots;
+}
+
+function add11thMatchToSheet(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME_11TH) || ss.insertSheet(SHEET_NAME_11TH);
+
+  var nextId = 1;
+  var lastRow = sheet.getLastRow();
+  if (lastRow === 0) {
+    sheet.appendRow(build11thHeaders());
+  } else if (lastRow > 1) {
+    var val = sheet.getRange(lastRow, 1).getValue();
+    if (typeof val === "number") nextId = val + 1;
+  }
+
+  var p1Score = calculateScore(data, "p1", true);
+  var p2Score = calculateScore(data, "p2", true);
+  var missionClean = String(data.missionLabel || data.primaryMission || "").replace(/\\[.*?\\]/g, "").trim();
+
+  // 1. Metadata (Cols 0..20)
+  var row = [
+    nextId,
+    new Date(),
+    data.points,
+    data.gameMode || "Tournament",
+    missionClean,
+    data.player1 || "",
+    data.army1 || "",
+    data.detachmentP1 || "",
+    data.p1Role || "Attacker",
+    data.p1ForceDisposition || "",
+    data.p1SecondaryMode || "Tactical",
+    data.p1BattleReady ? "YES" : "NO",
+    p1Score,
+    data.player2 || "",
+    data.army2 || "",
+    data.detachmentP2 || "",
+    data.p2Role || "Defender",
+    data.p2ForceDisposition || "",
+    data.p2SecondaryMode || "Tactical",
+    data.p2BattleReady ? "YES" : "NO",
+    p2Score
+  ];
+
+  // 2. Round Blocks: 5 rounds * 2 players * 19 cols (Cols 21..210)
+  var prefixes = ["p1", "p2"];
+  for (var r = 1; r <= 5; r++) {
+    for (var p = 0; p < prefixes.length; p++) {
+      var px = prefixes[p];
+      var prim = Math.min(15, Number(data[px + "_primary_" + r]) || 0);
+      var slots = collectPlayerRoundSlots(data, px, r);
+      var slotSum = 0;
+      for (var k = 0; k < slots.length; k++) {
+        slotSum += slots[k].pts;
+      }
+      var secTotal = Math.min(15, Math.max(Number(data[px + "_secondary_" + r]) || 0, slotSum));
+
+      row.push(
+        prim,
+        secTotal,
+        Number(data[px + "_challenger_" + r]) || 0,
+        Number(data[px + "_cp_earned_" + r]) || 0,
+        Number(data[px + "_cp_used_" + r]) || 0,
+        Array.isArray(data[px + "_stratagems_" + r]) ? data[px + "_stratagems_" + r].join(", ") : "",
+        Array.isArray(data[px + "_cp_army_" + r]) ? data[px + "_cp_army_" + r].join(", ") : ""
+      );
+
+      for (var s = 0; s < 4; s++) {
+        var slot = s < slots.length ? slots[s] : null;
+        row.push(
+          slot ? slot.name : "",
+          slot ? slot.pts : 0,
+          slot && slot.discarded ? "YES" : (slot ? "NO" : "")
+        );
+      }
+    }
+  }
+
+  // 3. Lossless JSON Backup & Tournament Metadata (Cols 211..212)
+  row.push(JSON.stringify(buildRawRoundsPayload(data)));
+  var metaObj = {};
+  if (data.tournamentId) {
+    metaObj.tournamentId = data.tournamentId;
+    metaObj.bracketMatchId = data.bracketMatchId || "0";
+    if (data.roundIndex !== undefined) metaObj.roundIndex = data.roundIndex;
+    if (data.bracketType) metaObj.bracketType = data.bracketType;
+  }
+  row.push(Object.keys(metaObj).length > 0 ? JSON.stringify(metaObj) : "");
+
+  sheet.appendRow(row);
+  return nextId;
+}
+
+function read11thPlayerRoundFromCols(row, startCol) {
+  var prim = Number(row[startCol]) || 0;
+  var secTotal = Number(row[startCol + 1]) || 0;
+  var chal = Number(row[startCol + 2]) || 0;
+  var cpEarned = Number(row[startCol + 3]) || 0;
+  var cpUsed = Number(row[startCol + 4]) || 0;
+
+  var slots = [];
+  for (var s = 0; s < 4; s++) {
+    var base = startCol + 7 + s * 3;
+    var sName = String(row[base] || "").trim();
+    var sPts = Number(row[base + 1]) || 0;
+    var sDisc = isYesVal(row[base + 2]);
+    if (sName || sPts > 0 || sDisc) {
+      slots.push({ name: sName, pts: sPts, discarded: sDisc });
+    }
+  }
+
+  var s1 = slots[0] || { name: "", pts: 0, discarded: false };
+  var s2 = slots[1] || { name: "", pts: 0, discarded: false };
+  var carried = [];
+  for (var k = 2; k < slots.length; k++) {
+    carried.push({ name: slots[k].name, pts: slots[k].pts, discarded: slots[k].discarded, fromRound: 1 });
+  }
+
+  return {
+    primary: prim,
+    secondary1Name: s1.name,
+    secondary1Pts: s1.pts,
+    secondary1Discarded: s1.discarded,
+    secondary2Name: s2.name,
+    secondary2Pts: s2.pts,
+    secondary2Discarded: s2.discarded,
+    secondary3Name: "",
+    secondary3Pts: 0,
+    carriedSecondaries: carried,
+    secondary: Math.max(secTotal, slots.reduce(function(acc, it) { return acc + it.pts; }, 0)),
+    challenger: chal,
+    cpEarned: cpEarned,
+    cpUsed: cpUsed
+  };
+}
+
+function read11thMatches() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME_11TH);
+  if (!sheet) return [];
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
+  var matches = [];
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var p1Name = row[5];
+    var p2Name = row[13];
+    if (!p1Name || !p2Name) continue;
+
+    var rawRounds = [];
+    var rawJson = row.length > 211 ? row[211] : "";
+    if (rawJson && typeof rawJson === "string" && rawJson.trim().charAt(0) === "[") {
+      try {
+        rawRounds = JSON.parse(rawJson);
+      } catch (e) {
+        rawRounds = [];
+      }
+    }
+
+    if (!Array.isArray(rawRounds) || rawRounds.length === 0) {
+      rawRounds = [];
+      var col = 21;
+      for (var r = 1; r <= 5; r++) {
+        rawRounds.push({
+          round: r,
+          p1: read11thPlayerRoundFromCols(row, col),
+          p2: read11thPlayerRoundFromCols(row, col + 19)
+        });
+        col += 38;
+      }
+    }
+
+    var metaObj = {};
+    var metaJson = row.length > 212 ? row[212] : "";
+    if (metaJson && typeof metaJson === "string" && metaJson.trim().charAt(0) === "{") {
+      try {
+        metaObj = JSON.parse(metaJson);
+      } catch (e) {
+        metaObj = {};
+      }
+    }
+
+    matches.push({
+      id: "11th-" + row[0],
+      date: row[1],
+      edition: "11th",
+      points: Number(row[2]) || 2000,
+      gameMode: row[3] || "Tournament",
+      mission: row[4] || "",
+      player1: p1Name,
+      army1: row[6] || "",
+      detachment1: row[7] || "",
+      p1Role: row[8] || "Attacker",
+      p1ForceDisposition: row[9] || undefined,
+      p1SecondaryMode: row[10] || "Tactical",
+      p1BattleReady: isYesVal(row[11]),
+      p1Score: row[12] !== "" && !isNaN(Number(row[12])) ? Number(row[12]) : undefined,
+      player2: p2Name,
+      army2: row[14] || "",
+      detachment2: row[15] || "",
+      p2Role: row[16] || "Defender",
+      p2ForceDisposition: row[17] || undefined,
+      p2SecondaryMode: row[18] || "Tactical",
+      p2BattleReady: isYesVal(row[19]),
+      p2Score: row[20] !== "" && !isNaN(Number(row[20])) ? Number(row[20]) : undefined,
+      tournamentId: metaObj.tournamentId,
+      bracketMatchId: metaObj.bracketMatchId,
+      roundIndex: metaObj.roundIndex,
+      bracketType: metaObj.bracketType,
+      rawRounds: rawRounds
+    });
+  }
+
+  return matches;
+}
+
+function getMatchHistory() {
+  var allMatches = read10thMatches().concat(read11thMatches());
+  allMatches.sort(function(a, b) {
+    var ta = a && a.date ? new Date(a.date).getTime() : 0;
+    var tb = b && b.date ? new Date(b.date).getTime() : 0;
+    return (isNaN(ta) ? 0 : ta) - (isNaN(tb) ? 0 : tb);
+  });
+  return allMatches;
+}
+
+// ============================================================================
+// TOURNAMENT MANAGER: "Tournaments"
+// ============================================================================
 function saveTournamentData(tournamentId, dataString) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Tournaments") || ss.insertSheet("Tournaments");
-  
+  var sheet = ss.getSheetByName(TOURNAMENT_SHEET_NAME) || ss.insertSheet(TOURNAMENT_SHEET_NAME);
+
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(["TournamentId", "DataJSON"]);
   }
-  
-  var range = sheet.getDataRange();
-  var values = range.getValues();
+
+  var values = sheet.getDataRange().getValues();
   var foundRowIdx = -1;
-  
+
   for (var i = 1; i < values.length; i++) {
-    if (values[i][0] === tournamentId) {
-      foundRowIdx = i + 1; 
+    if (values[i][0] == tournamentId) {
+      foundRowIdx = i + 1;
       break;
     }
   }
-  
+
   if (foundRowIdx !== -1) {
     sheet.getRange(foundRowIdx, 2).setValue(dataString);
   } else {
@@ -684,12 +1142,12 @@ function saveTournamentData(tournamentId, dataString) {
 
 function deleteTournamentData(tournamentId) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Tournaments");
+  var sheet = ss.getSheetByName(TOURNAMENT_SHEET_NAME);
   if (!sheet) return;
-  
+
   var values = sheet.getDataRange().getValues();
   for (var i = 1; i < values.length; i++) {
-    if (values[i][0] === tournamentId) {
+    if (values[i][0] == tournamentId) {
       sheet.deleteRow(i + 1);
       break;
     }
@@ -698,12 +1156,12 @@ function deleteTournamentData(tournamentId) {
 
 function getTournamentsList() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName("Tournaments");
+  var sheet = ss.getSheetByName(TOURNAMENT_SHEET_NAME);
   if (!sheet) return [];
-  
+
   var values = sheet.getDataRange().getValues();
   if (values.length <= 1) return [];
-  
+
   var list = [];
   for (var i = 1; i < values.length; i++) {
     list.push({
@@ -714,3 +1172,4 @@ function getTournamentsList() {
   return list;
 }
 `;
+

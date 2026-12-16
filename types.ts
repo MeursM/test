@@ -19,6 +19,13 @@ export interface ArmyData {
   cpEarners?: { name: string; cp: number }[];
 }
 
+export interface CarriedSecondary {
+  name: string;
+  pts: number;
+  discarded: boolean;
+  fromRound: number;
+}
+
 export interface PlayerRoundData {
   primary: number;
   primaryPicks?: number[];
@@ -31,6 +38,7 @@ export interface PlayerRoundData {
   secondary2_discarded: boolean;
   secondary3_name: string;
   secondary3_pts: number;
+  carriedSecondaries?: CarriedSecondary[];
   challenger: number;
   cpEarnedTurn1: boolean; // T1 checkbox
   cpGainedTurn1: boolean; // T1 Gained CP (e.g. discard secondary)
@@ -92,6 +100,7 @@ export interface HistoricalRoundData {
     secondary2Discarded?: boolean;
     secondary3Name?: string;
     secondary3Pts?: number;
+    carriedSecondaries?: CarriedSecondary[];
     secondary: number; 
     challenger: number; 
     cpEarned: number; 
@@ -107,6 +116,7 @@ export interface HistoricalRoundData {
     secondary2Discarded?: boolean;
     secondary3Name?: string;
     secondary3Pts?: number;
+    carriedSecondaries?: CarriedSecondary[];
     secondary: number; 
     challenger: number; 
     cpEarned: number; 

@@ -1,11 +1,16 @@
 import { MatchState, HistoricalMatch, Tournament, HistoricalRoundData, Edition, PlayerRole, ForceDisposition, SecondaryMode } from '../types';
 import {
+  GOOGLE_SCRIPT_URL,
   getEditionRules,
   capRoundPrimary,
   capRoundSecondary,
+  getPlayerRoundSecondaryRaw,
   FORCE_DISPOSITIONS,
   getPrimaryMissionForDisposition
 } from '../constants';
+
+const LEGACY_DEFAULT_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwM86L--KGE0u-Yn1a_7AGWWqz_S_z_otPsKadZVl7W5rCK306Isv7xFaOuktJI-58/exec';
 
 // Get the current configured Script URL or fallback to default
 export const getGoogleScriptURL = (): string => {
@@ -19,7 +24,12 @@ export const getGoogleScriptURL = (): string => {
     // but we can offer the default one as a template!
     return '';
   }
-  return url.trim();
+  const trimmed = url.trim();
+  if (trimmed === LEGACY_DEFAULT_SCRIPT_URL) {
+    localStorage.setItem('battleforge_google_script_url', GOOGLE_SCRIPT_URL);
+    return GOOGLE_SCRIPT_URL;
+  }
+  return trimmed;
 };
 
 export const setGoogleScriptURL = (url: string) => {
@@ -96,12 +106,37 @@ const transformMatchToFlatData = (matchState: MatchState) => {
     detachmentP1: matchState.detachmentP1,
     detachmentP2: matchState.detachmentP2,
     primaryMission: missionField,
+    missionLabel: combinedMission,
     gameMode: matchState.gameMode,
     edition: matchState.edition || '10th',
+    p1Role: matchState.p1Role || 'Attacker',
+    p2Role: matchState.p2Role || 'Defender',
+    p1ForceDisposition: matchState.p1ForceDisposition || '',
+    p2ForceDisposition: matchState.p2ForceDisposition || '',
+    p1BattleReady: !!matchState.p1BattleReady,
+    p2BattleReady: !!matchState.p2BattleReady,
+    p1SecondaryMode: matchState.p1SecondaryMode || 'Tactical',
+    p2SecondaryMode: matchState.p2SecondaryMode || 'Tactical',
+    tournamentId: matchState.tournamentId,
+    bracketMatchId: matchState.bracketMatchId,
+    roundIndex: matchState.roundIndex,
+    bracketType: matchState.bracketType,
   };
 
   matchState.rounds.forEach((round, index) => {
     const i = index + 1; // 1-based index for GAS
+    const p1Carried = (round.p1.carriedSecondaries || []).map(c => ({
+      name: c.name,
+      pts: Number(c.pts) || 0,
+      discarded: !!c.discarded,
+      fromRound: Number(c.fromRound) || i
+    }));
+    const p2Carried = (round.p2.carriedSecondaries || []).map(c => ({
+      name: c.name,
+      pts: Number(c.pts) || 0,
+      discarded: !!c.discarded,
+      fromRound: Number(c.fromRound) || i
+    }));
     
     // Player 1
     flatData[`p1_primary_${i}`] = round.p1.primary;
@@ -113,7 +148,8 @@ const transformMatchToFlatData = (matchState: MatchState) => {
     flatData[`p1_secondary2_discarded_${i}`] = round.p1.secondary2_discarded;
     flatData[`p1_secondary3_name_${i}`] = round.p1.secondary3_name;
     flatData[`p1_secondary3_pts_${i}`] = round.p1.secondary3_pts;
-    flatData[`p1_secondary_${i}`] = round.p1.secondary1_pts + round.p1.secondary2_pts + (round.p1.secondary3_pts || 0);
+    flatData[`p1_carried_secondaries_${i}`] = p1Carried;
+    flatData[`p1_secondary_${i}`] = getPlayerRoundSecondaryRaw(round.p1);
     flatData[`p1_challenger_${i}`] = round.p1.challenger;
     
     const p1CpFromTurn = (round.p1.cpEarnedTurn1 ? 1 : 0) + (round.p1.cpEarnedTurn2 ? 1 : 0);
@@ -134,7 +170,8 @@ const transformMatchToFlatData = (matchState: MatchState) => {
     flatData[`p2_secondary2_discarded_${i}`] = round.p2.secondary2_discarded;
     flatData[`p2_secondary3_name_${i}`] = round.p2.secondary3_name;
     flatData[`p2_secondary3_pts_${i}`] = round.p2.secondary3_pts;
-    flatData[`p2_secondary_${i}`] = round.p2.secondary1_pts + round.p2.secondary2_pts + (round.p2.secondary3_pts || 0);
+    flatData[`p2_carried_secondaries_${i}`] = p2Carried;
+    flatData[`p2_secondary_${i}`] = getPlayerRoundSecondaryRaw(round.p2);
     flatData[`p2_challenger_${i}`] = round.p2.challenger;
 
     const p2CpFromTurn = (round.p2.cpEarnedTurn1 ? 1 : 0) + (round.p2.cpEarnedTurn2 ? 1 : 0);
@@ -157,8 +194,8 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
   let p2Prim = 0, p2Sec = 0, p2Chal = 0;
 
   const rawRounds: HistoricalRoundData[] = matchState.rounds.map(r => {
-    const p1RawRoundSec = r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0);
-    const p2RawRoundSec = r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0);
+    const p1RawRoundSec = getPlayerRoundSecondaryRaw(r.p1);
+    const p2RawRoundSec = getPlayerRoundSecondaryRaw(r.p2);
     const p1RoundPrim = capRoundPrimary(r.p1.primary, edition);
     const p2RoundPrim = capRoundPrimary(r.p2.primary, edition);
     const p1RoundSec = capRoundSecondary(p1RawRoundSec, edition);
@@ -192,6 +229,7 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
         secondary2Discarded: r.p1.secondary2_discarded,
         secondary3Name: r.p1.secondary3_name,
         secondary3Pts: r.p1.secondary3_pts,
+        carriedSecondaries: r.p1.carriedSecondaries,
         secondary: p1RoundSec,
         challenger: r.p1.challenger,
         cpEarned: p1CpFromTurn + p1CpFromGained + p1CpFromArmy,
@@ -207,6 +245,7 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
         secondary2Discarded: r.p2.secondary2_discarded,
         secondary3Name: r.p2.secondary3_name,
         secondary3Pts: r.p2.secondary3_pts,
+        carriedSecondaries: r.p2.carriedSecondaries,
         secondary: p2RoundSec,
         challenger: r.p2.challenger,
         cpEarned: p2CpFromTurn + p2CpFromGained + p2CpFromArmy,
@@ -341,20 +380,36 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
 
     // Parse incoming data
     const parsedMatches: HistoricalMatch[] = data.map((m: any, index: number) => {
-      let tournamentId = undefined;
-      let bracketMatchId = undefined;
-      let roundIndex = undefined;
-      let bracketType = undefined;
+      const parsedRoundIdx =
+        m.roundIndex !== undefined && m.roundIndex !== null && m.roundIndex !== ''
+          ? Number(m.roundIndex)
+          : undefined;
+      let tournamentId = m.tournamentId ? String(m.tournamentId) : undefined;
+      let bracketMatchId = m.bracketMatchId ? String(m.bracketMatchId) : undefined;
+      let roundIndex = Number.isFinite(parsedRoundIdx) ? parsedRoundIdx : undefined;
+      let bracketType = m.bracketType || undefined;
       let gameMode: any = m.gameMode || 'Tournament';
       let edition: Edition = m.edition === '11th' ? '11th' : '10th';
-      let p1Role: PlayerRole | undefined = undefined;
-      let p2Role: PlayerRole | undefined = undefined;
-      let p1ForceDisposition: ForceDisposition | undefined = undefined;
-      let p2ForceDisposition: ForceDisposition | undefined = undefined;
-      let p1BattleReady = false;
-      let p2BattleReady = false;
-      let p1SecondaryMode: SecondaryMode = 'Tactical';
-      let p2SecondaryMode: SecondaryMode = 'Tactical';
+      let p1Role: PlayerRole | undefined =
+        m.p1Role === 'Attacker' || m.p1Role === 'Defender' ? m.p1Role : undefined;
+      let p2Role: PlayerRole | undefined =
+        m.p2Role === 'Attacker' || m.p2Role === 'Defender' ? m.p2Role : undefined;
+      let p1ForceDisposition: ForceDisposition | undefined = FORCE_DISPOSITIONS.includes(m.p1ForceDisposition)
+        ? m.p1ForceDisposition
+        : undefined;
+      let p2ForceDisposition: ForceDisposition | undefined = FORCE_DISPOSITIONS.includes(m.p2ForceDisposition)
+        ? m.p2ForceDisposition
+        : undefined;
+      let p1BattleReady =
+        m.p1BattleReady === true ||
+        String(m.p1BattleReady ?? '').trim().toUpperCase() === 'YES' ||
+        String(m.p1BattleReady ?? '').trim().toUpperCase() === 'TRUE';
+      let p2BattleReady =
+        m.p2BattleReady === true ||
+        String(m.p2BattleReady ?? '').trim().toUpperCase() === 'YES' ||
+        String(m.p2BattleReady ?? '').trim().toUpperCase() === 'TRUE';
+      let p1SecondaryMode: SecondaryMode = m.p1SecondaryMode === 'Fixed' ? 'Fixed' : 'Tactical';
+      let p2SecondaryMode: SecondaryMode = m.p2SecondaryMode === 'Fixed' ? 'Fixed' : 'Tactical';
       let cleanMission = String(m.mission ?? '');
 
       const metaMatch = cleanMission.match(/\[(.*?)\]/);
@@ -392,7 +447,7 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
           if (part === 'P1SM:Fixed' || part === 'P1SM:Tactical') p1SecondaryMode = part.replace('P1SM:', '') as SecondaryMode;
           if (part === 'P2SM:Fixed' || part === 'P2SM:Tactical') p2SecondaryMode = part.replace('P2SM:', '') as SecondaryMode;
         });
-        cleanMission = cleanMission.replace(/\[.*?\]/, '').trim();
+        cleanMission = cleanMission.replace(/\[.*?\]/g, '').trim();
       }
 
       let p1PrimaryMission: string | undefined = undefined;
@@ -406,6 +461,87 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
               ? p1PrimaryMission
               : `${p1PrimaryMission} / ${p2PrimaryMission}`;
         }
+      }
+
+      const cleanSecondaryName = (val: any): string => {
+        const s = String(val ?? '').trim();
+        if (!s) return '';
+        const upper = s.toUpperCase();
+        if (upper === 'YES' || upper === 'NO' || upper === 'TRUE' || upper === 'FALSE') return '';
+        return s;
+      };
+
+      const normalizeCarried = (rawList: any, fallbackRound: number) => {
+        if (!Array.isArray(rawList)) return [];
+        return rawList
+          .map((c: any) => ({
+            name: cleanSecondaryName(c?.name),
+            pts: Number(c?.pts) || 0,
+            discarded: !!c?.discarded,
+            fromRound: Number(c?.fromRound) || fallbackRound
+          }))
+          .filter((c: any) => c.name);
+      };
+
+      const normalizedRawRounds: HistoricalRoundData[] | undefined = Array.isArray(m.rawRounds)
+        ? m.rawRounds.map((r: any, rIdx: number) => {
+            const roundNum = Number(r?.round) || rIdx + 1;
+            const normalizePlayerRound = (pRaw: any) => {
+              const carriedSecondaries = normalizeCarried(pRaw?.carriedSecondaries, roundNum);
+              const carriedPts = carriedSecondaries.reduce((sum: number, c: any) => sum + (Number(c.pts) || 0), 0);
+              const s1Pts = Number(pRaw?.secondary1Pts) || 0;
+              const s2Pts = Number(pRaw?.secondary2Pts) || 0;
+              const s3Pts = Number(pRaw?.secondary3Pts) || 0;
+              const explicitSec = Number(pRaw?.secondary) || 0;
+              return {
+                primary: Number(pRaw?.primary) || 0,
+                secondary1Name: cleanSecondaryName(pRaw?.secondary1Name),
+                secondary1Pts: s1Pts,
+                secondary1Discarded: !!pRaw?.secondary1Discarded,
+                secondary2Name: cleanSecondaryName(pRaw?.secondary2Name),
+                secondary2Pts: s2Pts,
+                secondary2Discarded: !!pRaw?.secondary2Discarded,
+                secondary3Name: cleanSecondaryName(pRaw?.secondary3Name),
+                secondary3Pts: s3Pts,
+                carriedSecondaries,
+                secondary: Math.max(explicitSec, carriedPts + s1Pts + s2Pts + s3Pts),
+                challenger: Number(pRaw?.challenger) || 0,
+                cpEarned: Number(pRaw?.cpEarned) || 0,
+                cpUsed: Number(pRaw?.cpUsed) || 0
+              };
+            };
+            return {
+              round: roundNum,
+              p1: normalizePlayerRound(r?.p1),
+              p2: normalizePlayerRound(r?.p2)
+            };
+          })
+        : undefined;
+
+      const rules = getEditionRules(edition);
+      const parseSafeScore = (val: any) => {
+        if (val === null || val === undefined || val === '') return 0;
+        const n = Number(val);
+        return Number.isFinite(n) ? n : 0;
+      };
+      let resolvedP1Score = parseSafeScore(m.p1Score);
+      let resolvedP2Score = parseSafeScore(m.p2Score);
+      if (normalizedRawRounds && normalizedRawRounds.length > 0) {
+        const calcTotal = (pKey: 'p1' | 'p2', br: boolean) => {
+          const prim = normalizedRawRounds.reduce(
+            (sum, rr) => sum + capRoundPrimary(rr[pKey].primary, edition),
+            0
+          );
+          const sec = normalizedRawRounds.reduce(
+            (sum, rr) => sum + capRoundSecondary(rr[pKey].secondary, edition),
+            0
+          );
+          const chal = normalizedRawRounds.reduce((sum, rr) => sum + rr[pKey].challenger, 0);
+          const brPts = rules.supportsBattleReady && br ? 10 : 0;
+          return Math.min(rules.primaryCap, prim) + Math.min(rules.secondaryCap, sec) + chal + brPts;
+        };
+        resolvedP1Score = calcTotal('p1', p1BattleReady);
+        resolvedP2Score = calcTotal('p2', p2BattleReady);
       }
 
       return {
@@ -422,6 +558,9 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         p2BattleReady,
         p1SecondaryMode,
         p2SecondaryMode,
+        p1Score: resolvedP1Score,
+        p2Score: resolvedP2Score,
+        rawRounds: normalizedRawRounds,
         mission: cleanMission,
         tournamentId,
         bracketMatchId,

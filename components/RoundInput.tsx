@@ -7,6 +7,7 @@ import {
   PRIMARY_MISSION_NOTES_11TH,
   getEditionRules,
   getSecondaryScoringRule,
+  getPlayerRoundSecondaryRaw,
   capRoundPrimary,
   capRoundSecondary,
   parseDetachments
@@ -36,7 +37,14 @@ interface RoundInputProps {
   scoredSecondaries: string[];
 }
 
-type ActiveModal = null | 'primary' | 'secondary1' | 'secondary2' | 'secondary3' | 'stratagems';
+type ActiveModal =
+  | null
+  | 'primary'
+  | 'secondary1'
+  | 'secondary2'
+  | 'secondary3'
+  | 'stratagems'
+  | `carried:${number}`;
 
 const ScoreControl: React.FC<{
   value: number;
@@ -405,25 +413,26 @@ const ScoreControl: React.FC<{
             {(rule.buttons || [1, 2, 3, 4, 5]).map(inc => {
               const isAtCap = rule.max !== undefined && value >= rule.max;
               const labelText = rule.optionLabels?.[inc] || `Add ${inc} VP`;
-              const pressCount = quickPicks.filter(p => p === inc).length;
-              const isPressed = pressCount > 0;
+              const isPressed = quickPicks.includes(inc);
+              const isDisabled = !isPressed && isAtCap;
               return (
                 <button
                   key={inc}
                   type="button"
-                  disabled={isAtCap}
+                  disabled={isDisabled}
                   onClick={() => {
-                    const nextPicks = [...quickPicks, inc];
-                    const next = value + inc;
-                    onChange(rule.max !== undefined ? Math.min(rule.max, next) : next, {
-                      picks: nextPicks
-                    });
+                    const nextPicks = isPressed
+                      ? quickPicks.filter(p => p !== inc)
+                      : [...quickPicks, inc];
+                    const nextPicksSum = nextPicks.reduce((sum, item) => sum + item, 0);
+                    const nextRaw = Math.max(0, nextPicksSum + quickAdjustment);
+                    const nextVal =
+                      rule.max !== undefined ? Math.min(rule.max, nextRaw) : nextRaw;
+                    onChange(nextVal, { picks: nextPicks });
                   }}
                   className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-colors active:scale-[0.99] ${
                     isPressed
-                      ? isAtCap
-                        ? 'bg-emerald-600/10 border-emerald-500/40 text-slate-200 cursor-not-allowed'
-                        : 'bg-emerald-600/15 border-emerald-500/70 text-white hover:bg-emerald-600/25'
+                      ? 'bg-emerald-600/15 border-emerald-500/70 text-white hover:bg-emerald-600/25'
                       : isAtCap
                         ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
                         : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20'
@@ -443,8 +452,8 @@ const ScoreControl: React.FC<{
                   </span>
                   <span className="flex items-center gap-2 shrink-0">
                     {isPressed && (
-                      <span className="text-[11px] font-mono tabular-nums font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                        Pressed {pressCount}×
+                      <span className="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                        Selected
                       </span>
                     )}
                     <span
@@ -465,21 +474,38 @@ const ScoreControl: React.FC<{
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              disabled={value <= 0}
-              onClick={() => {
-                const next = Math.max(0, value - 1);
-                onChange(next, next === 0 ? { picks: [] } : undefined);
-              }}
-              className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
-                value <= 0
-                  ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
-                  : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              -1 VP Adjust
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={value <= 0}
+                onClick={() => {
+                  const next = Math.max(0, value - 1);
+                  onChange(next, next === 0 ? { picks: [] } : undefined);
+                }}
+                className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
+                  value <= 0
+                    ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
+                    : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                -1 VP Adjust
+              </button>
+              <button
+                type="button"
+                disabled={rule.max !== undefined && value >= rule.max}
+                onClick={() => {
+                  const next = rule.max !== undefined ? Math.min(rule.max, value + 1) : value + 1;
+                  onChange(next);
+                }}
+                className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
+                  rule.max !== undefined && value >= rule.max
+                    ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
+                    : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                +1 VP Adjust
+              </button>
+            </div>
             {(value > 0 || quickPicks.length > 0) && (
               <button
                 type="button"
@@ -571,14 +597,19 @@ export const RoundInput: React.FC<RoundInputProps> = ({
       .filter(group => group.stratagems.length > 0);
   }, [selectedDetachments, stratagemFilter]);
 
-  const secondaryOptions = useMemo(() => {
+  const carriedSecondaries = useMemo(() => {
+    if (edition !== '11th' || isFixedMode) return [];
+    return playerData.carriedSecondaries || [];
+  }, [edition, isFixedMode, playerData.carriedSecondaries]);
+
+  const getSecondarySelectOptions = (currentValue: string, otherSlotValue = '') => {
     if (isFixedMode) {
       return rules.fixedEligible.map(s => {
         const isRestrictedInR1 = roundNumber === 1 && rules.r1Restricted.includes(s);
         return {
           label: isRestrictedInR1 ? `(R1 N/A) ${s}` : s,
           value: s,
-          disabled: isRestrictedInR1
+          disabled: s !== currentValue && isRestrictedInR1
         };
       });
     }
@@ -586,14 +617,27 @@ export const RoundInput: React.FC<RoundInputProps> = ({
     return rules.secondaries.map(s => {
       const isRestrictedInR1 = roundNumber === 1 && rules.r1Restricted.includes(s);
       const isAlreadyScored = scoredSecondaries.includes(s);
+      const isCarried = carriedSecondaries.some(c => c.name === s);
+      const isOtherSlot = !!otherSlotValue && otherSlotValue === s;
+      const prefix = isAlreadyScored
+        ? '(Scored) '
+        : isCarried
+          ? '(In Hand) '
+          : isOtherSlot
+            ? '(Drawn) '
+            : isRestrictedInR1
+              ? '(R1 N/A) '
+              : '';
 
       return {
-        label: isAlreadyScored ? `(Scored) ${s}` : isRestrictedInR1 ? `(R1 N/A) ${s}` : s,
+        label: `${prefix}${s}`,
         value: s,
-        disabled: isRestrictedInR1 || isAlreadyScored
+        disabled:
+          s !== currentValue &&
+          (isRestrictedInR1 || isAlreadyScored || isCarried || isOtherSlot)
       };
     });
-  }, [rules, roundNumber, scoredSecondaries, isFixedMode]);
+  };
 
   const primaryRule =
     edition === '11th'
@@ -611,6 +655,30 @@ export const RoundInput: React.FC<RoundInputProps> = ({
 
   const updateField = (field: keyof PlayerRoundData, value: any) => {
     onChange({ ...playerData, [field]: value });
+  };
+
+  const handleDrawCardChange = (slot: 1 | 2 | 3, nextName: string) => {
+    if (slot === 1) {
+      onChange({
+        ...playerData,
+        secondary1_name: nextName,
+        secondary1_pts: 0,
+        secondary1_discarded: false
+      });
+    } else if (slot === 2) {
+      onChange({
+        ...playerData,
+        secondary2_name: nextName,
+        secondary2_pts: 0,
+        secondary2_discarded: false
+      });
+    } else {
+      onChange({
+        ...playerData,
+        secondary3_name: nextName,
+        secondary3_pts: 0
+      });
+    }
   };
 
   const handleStratagemToggle = (stratName: string, cost: number) => {
@@ -640,7 +708,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   const totalPrimary = priorPrimary + cappedRoundPrim;
   const cappedPrimary = Math.min(rules.primaryCap, totalPrimary);
 
-  const rawRoundSecondary = playerData.secondary1_pts + playerData.secondary2_pts + (playerData.secondary3_pts || 0);
+  const rawRoundSecondary = getPlayerRoundSecondaryRaw(playerData);
   const cappedRoundSec = capRoundSecondary(rawRoundSecondary, edition);
   const totalSecondary = priorSecondary + cappedRoundSec;
   const cappedSecondary = Math.min(rules.secondaryCap, totalSecondary);
@@ -681,7 +749,7 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   const renderSecondaryPointsBar = (
     name: string,
     pts: number,
-    modalKey: 'secondary1' | 'secondary2' | 'secondary3'
+    modalKey: 'secondary1' | 'secondary2' | 'secondary3' | `carried:${number}`
   ) => {
     if (!name) return null;
     const secRule = getSecondaryRule(name);
@@ -720,18 +788,20 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   const activeSecondaryConfig = useMemo(() => {
     if (activeModal === 'secondary1') {
       return {
-        slotLabel: 'Secondary 1',
+        slotLabel: edition === '11th' && !isFixedMode ? `Round ${roundNumber} Draw 1` : 'Secondary 1',
         name: playerData.secondary1_name,
         pts: playerData.secondary1_pts,
-        field: 'secondary1_pts' as const
+        field: 'secondary1_pts' as const,
+        carriedIndex: null as number | null
       };
     }
     if (activeModal === 'secondary2') {
       return {
-        slotLabel: 'Secondary 2',
+        slotLabel: edition === '11th' && !isFixedMode ? `Round ${roundNumber} Draw 2` : 'Secondary 2',
         name: playerData.secondary2_name,
         pts: playerData.secondary2_pts,
-        field: 'secondary2_pts' as const
+        field: 'secondary2_pts' as const,
+        carriedIndex: null as number | null
       };
     }
     if (activeModal === 'secondary3') {
@@ -739,11 +809,24 @@ export const RoundInput: React.FC<RoundInputProps> = ({
         slotLabel: 'Secondary 3 (Redraw)',
         name: playerData.secondary3_name,
         pts: playerData.secondary3_pts,
-        field: 'secondary3_pts' as const
+        field: 'secondary3_pts' as const,
+        carriedIndex: null as number | null
+      };
+    }
+    if (activeModal && activeModal.startsWith('carried:')) {
+      const idx = Number(activeModal.split(':')[1]);
+      const card = carriedSecondaries[idx];
+      if (!card) return null;
+      return {
+        slotLabel: `Carried from Round ${card.fromRound}`,
+        name: card.name,
+        pts: card.pts,
+        field: null,
+        carriedIndex: idx
       };
     }
     return null;
-  }, [activeModal, playerData]);
+  }, [activeModal, playerData, edition, isFixedMode, roundNumber, carriedSecondaries]);
 
   const activeSecondaryRule = activeSecondaryConfig?.name
     ? getSecondaryRule(activeSecondaryConfig.name)
@@ -849,16 +932,99 @@ export const RoundInput: React.FC<RoundInputProps> = ({
           </div>
         )}
 
+        {/* Carried Over Secondaries (11th Edition Tactical) */}
+        {edition === '11th' && !isFixedMode && carriedSecondaries.length > 0 && (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-300">
+                Carried Over Hand ({carriedSecondaries.length})
+              </span>
+              <span className="text-[11px] text-slate-400">
+                From previous rounds
+              </span>
+            </div>
+            {carriedSecondaries.map((card, idx) => (
+              <div
+                key={`${card.name}-${card.fromRound}`}
+                className={`bg-war-dark/50 rounded-xl border p-3 sm:p-3.5 space-y-2.5 ${
+                  card.discarded
+                    ? 'border-white/5 opacity-70'
+                    : card.pts > 0
+                      ? 'border-emerald-500/35'
+                      : 'border-amber-500/25'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-white truncate">{card.name}</div>
+                    <div className="text-[11px] text-slate-400">
+                      From Round {card.fromRound}
+                      {card.discarded
+                        ? ' · Discarded'
+                        : card.pts > 0
+                          ? ' · Scored'
+                          : roundNumber < 5
+                            ? ' · Transfers if unscored'
+                            : ''}
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white cursor-pointer px-2.5 min-h-[44px] rounded-lg border border-white/10 bg-war-surface shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={!!card.discarded}
+                      onChange={e => {
+                        const isDiscarded = e.target.checked;
+                        const nextCarried = carriedSecondaries.map((item, i) =>
+                          i === idx
+                            ? { ...item, discarded: isDiscarded, ...(isDiscarded ? { pts: 0 } : {}) }
+                            : item
+                        );
+                        onChange({ ...playerData, carriedSecondaries: nextCarried });
+                      }}
+                      className="accent-war-red h-4 w-4"
+                    />
+                    <span className="whitespace-nowrap">Discard</span>
+                  </label>
+                </div>
+                {!card.discarded &&
+                  renderSecondaryPointsBar(card.name, card.pts, `carried:${idx}`)}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {edition === '11th' && !isFixedMode && (
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-xs font-semibold text-slate-300">
+              Round {roundNumber} Draws (2 New Cards)
+            </span>
+            {roundNumber < 5 && (
+              <span className="text-[11px] text-slate-400">
+                Unscored cards carry over
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Secondary 1 */}
         <div className="bg-war-dark/50 rounded-xl border border-white/5 p-3 sm:p-3.5 space-y-2.5">
           <div className="flex items-end gap-2 min-w-0">
             <div className="flex-1 min-w-0">
               <Select
-                label={isFixedMode ? 'Fixed Secondary 1' : 'Secondary 1'}
-                options={secondaryOptions}
+                label={
+                  isFixedMode
+                    ? 'Fixed Secondary 1'
+                    : edition === '11th'
+                      ? `Round ${roundNumber} Draw 1`
+                      : 'Secondary 1'
+                }
+                options={getSecondarySelectOptions(
+                  playerData.secondary1_name,
+                  playerData.secondary2_name
+                )}
                 placeholder={isFixedMode ? 'Select Fixed Secondary' : 'Select Secondary'}
                 value={playerData.secondary1_name}
-                onChange={e => updateField('secondary1_name', e.target.value)}
+                onChange={e => handleDrawCardChange(1, e.target.value)}
               />
             </div>
             {!isFixedMode && (
@@ -868,12 +1034,20 @@ export const RoundInput: React.FC<RoundInputProps> = ({
                   checked={playerData.secondary1_discarded || false}
                   onChange={e => {
                     const isDiscarded = e.target.checked;
-                    const cpChange = isDiscarded ? 1 : -1;
-                    onChange({
-                      ...playerData,
-                      secondary1_discarded: isDiscarded,
-                      cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                    });
+                    if (edition === '11th') {
+                      onChange({
+                        ...playerData,
+                        secondary1_discarded: isDiscarded,
+                        ...(isDiscarded ? { secondary1_pts: 0 } : {})
+                      });
+                    } else {
+                      const cpChange = isDiscarded ? 1 : -1;
+                      onChange({
+                        ...playerData,
+                        secondary1_discarded: isDiscarded,
+                        cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                      });
+                    }
                   }}
                   className="accent-war-red h-4 w-4"
                 />
@@ -881,11 +1055,12 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               </label>
             )}
           </div>
-          {renderSecondaryPointsBar(
-            playerData.secondary1_name,
-            playerData.secondary1_pts,
-            'secondary1'
-          )}
+          {!playerData.secondary1_discarded &&
+            renderSecondaryPointsBar(
+              playerData.secondary1_name,
+              playerData.secondary1_pts,
+              'secondary1'
+            )}
         </div>
 
         {/* Secondary 2 */}
@@ -893,11 +1068,20 @@ export const RoundInput: React.FC<RoundInputProps> = ({
           <div className="flex items-end gap-2 min-w-0">
             <div className="flex-1 min-w-0">
               <Select
-                label={isFixedMode ? 'Fixed Secondary 2' : 'Secondary 2'}
-                options={secondaryOptions}
+                label={
+                  isFixedMode
+                    ? 'Fixed Secondary 2'
+                    : edition === '11th'
+                      ? `Round ${roundNumber} Draw 2`
+                      : 'Secondary 2'
+                }
+                options={getSecondarySelectOptions(
+                  playerData.secondary2_name,
+                  playerData.secondary1_name
+                )}
                 placeholder={isFixedMode ? 'Select Fixed Secondary' : 'Select Secondary'}
                 value={playerData.secondary2_name}
-                onChange={e => updateField('secondary2_name', e.target.value)}
+                onChange={e => handleDrawCardChange(2, e.target.value)}
               />
             </div>
             {!isFixedMode && (
@@ -907,12 +1091,20 @@ export const RoundInput: React.FC<RoundInputProps> = ({
                   checked={playerData.secondary2_discarded || false}
                   onChange={e => {
                     const isDiscarded = e.target.checked;
-                    const cpChange = isDiscarded ? 1 : -1;
-                    onChange({
-                      ...playerData,
-                      secondary2_discarded: isDiscarded,
-                      cpUsed: Math.max(0, playerData.cpUsed + cpChange)
-                    });
+                    if (edition === '11th') {
+                      onChange({
+                        ...playerData,
+                        secondary2_discarded: isDiscarded,
+                        ...(isDiscarded ? { secondary2_pts: 0 } : {})
+                      });
+                    } else {
+                      const cpChange = isDiscarded ? 1 : -1;
+                      onChange({
+                        ...playerData,
+                        secondary2_discarded: isDiscarded,
+                        cpUsed: Math.max(0, playerData.cpUsed + cpChange)
+                      });
+                    }
                   }}
                   className="accent-war-red h-4 w-4"
                 />
@@ -920,30 +1112,33 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               </label>
             )}
           </div>
-          {renderSecondaryPointsBar(
-            playerData.secondary2_name,
-            playerData.secondary2_pts,
-            'secondary2'
-          )}
+          {!playerData.secondary2_discarded &&
+            renderSecondaryPointsBar(
+              playerData.secondary2_name,
+              playerData.secondary2_pts,
+              'secondary2'
+            )}
         </div>
 
-        {/* Secondary 3 (Redraw - Tactical Only) */}
-        {!isFixedMode && (playerData.secondary1_discarded || playerData.secondary2_discarded) && (
-          <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3 sm:p-3.5 space-y-2.5">
-            <Select
-              label="Secondary 3 (Redraw)"
-              options={secondaryOptions}
-              placeholder="Select Redrawn Secondary"
-              value={playerData.secondary3_name}
-              onChange={e => updateField('secondary3_name', e.target.value)}
-            />
-            {renderSecondaryPointsBar(
-              playerData.secondary3_name,
-              playerData.secondary3_pts,
-              'secondary3'
-            )}
-          </div>
-        )}
+        {/* Secondary 3 (Redraw - 10th Edition Tactical Only) */}
+        {edition === '10th' &&
+          !isFixedMode &&
+          (playerData.secondary1_discarded || playerData.secondary2_discarded) && (
+            <div className="bg-war-dark/50 rounded-xl border border-war-red/30 p-3 sm:p-3.5 space-y-2.5">
+              <Select
+                label="Secondary 3 (Redraw)"
+                options={getSecondarySelectOptions(playerData.secondary3_name)}
+                placeholder="Select Redrawn Secondary"
+                value={playerData.secondary3_name}
+                onChange={e => handleDrawCardChange(3, e.target.value)}
+              />
+              {renderSecondaryPointsBar(
+                playerData.secondary3_name,
+                playerData.secondary3_pts,
+                'secondary3'
+              )}
+            </div>
+          )}
 
         {/* Challenger VP */}
         <div className="flex items-center justify-between gap-3 pt-1">
@@ -1212,7 +1407,27 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               <ScoreControl
                 value={activeSecondaryConfig.pts}
                 rule={activeSecondaryRule}
-                onChange={val => updateField(activeSecondaryConfig.field, val)}
+                onChange={val => {
+                  if (activeSecondaryConfig.carriedIndex !== null) {
+                    const idx = activeSecondaryConfig.carriedIndex;
+                    const nextCarried = carriedSecondaries.map((c, i) =>
+                      i === idx ? { ...c, pts: val, ...(val > 0 ? { discarded: false } : {}) } : c
+                    );
+                    onChange({ ...playerData, carriedSecondaries: nextCarried });
+                  } else if (activeSecondaryConfig.field) {
+                    const discardReset =
+                      val > 0 && activeSecondaryConfig.field === 'secondary1_pts'
+                        ? { secondary1_discarded: false }
+                        : val > 0 && activeSecondaryConfig.field === 'secondary2_pts'
+                          ? { secondary2_discarded: false }
+                          : {};
+                    onChange({
+                      ...playerData,
+                      [activeSecondaryConfig.field]: val,
+                      ...discardReset
+                    });
+                  }
+                }}
               />
             </div>
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { MatchState } from '../types';
-import { getEditionRules, capRoundPrimary, capRoundSecondary } from '../constants';
+import { getEditionRules, capRoundPrimary, capRoundSecondary, getPlayerRoundSecondaryRaw } from '../constants';
 
 interface MatchGraphsProps {
   matchData: MatchState;
@@ -23,11 +23,11 @@ export const MatchGraphs: React.FC<MatchGraphsProps> = ({ matchData }) => {
     const p1RoundPrim = capRoundPrimary(r.p1.primary, matchData.edition);
     const p2RoundPrim = capRoundPrimary(r.p2.primary, matchData.edition);
     const p1RoundSec = capRoundSecondary(
-      r.p1.secondary1_pts + r.p1.secondary2_pts + (r.p1.secondary3_pts || 0),
+      getPlayerRoundSecondaryRaw(r.p1),
       matchData.edition
     );
     const p2RoundSec = capRoundSecondary(
-      r.p2.secondary1_pts + r.p2.secondary2_pts + (r.p2.secondary3_pts || 0),
+      getPlayerRoundSecondaryRaw(r.p2),
       matchData.edition
     );
 
