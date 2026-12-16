@@ -9,8 +9,11 @@ import {
   getPrimaryMissionForDisposition
 } from '../constants';
 
-const LEGACY_DEFAULT_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbwM86L--KGE0u-Yn1a_7AGWWqz_S_z_otPsKadZVl7W5rCK306Isv7xFaOuktJI-58/exec';
+const LEGACY_DEFAULT_SCRIPT_URLS = [
+  'https://script.google.com/macros/s/AKfycbwM86L--KGE0u-Yn1a_7AGWWqz_S_z_otPsKadZVl7W5rCK306Isv7xFaOuktJI-58/exec',
+  'https://script.google.com/macros/s/AKfycbyoPUgiARIII7Ee7YvNW0dQeJn77VqAJQ9-2aHOBQNK_h8ge1IidUCIeZnpPGvmEfJp/exec',
+];
+const SCRIPT_URL_MIGRATION_REV = '2026-12-16-11th-tab';
 
 // Get the current configured Script URL or fallback to default
 export const getGoogleScriptURL = (): string => {
@@ -25,8 +28,13 @@ export const getGoogleScriptURL = (): string => {
     return '';
   }
   const trimmed = url.trim();
-  if (trimmed === LEGACY_DEFAULT_SCRIPT_URL) {
+  const migratedRev = localStorage.getItem('battleforge_script_url_rev');
+  if (
+    trimmed &&
+    (LEGACY_DEFAULT_SCRIPT_URLS.includes(trimmed) || migratedRev !== SCRIPT_URL_MIGRATION_REV)
+  ) {
     localStorage.setItem('battleforge_google_script_url', GOOGLE_SCRIPT_URL);
+    localStorage.setItem('battleforge_script_url_rev', SCRIPT_URL_MIGRATION_REV);
     return GOOGLE_SCRIPT_URL;
   }
   return trimmed;
@@ -34,6 +42,7 @@ export const getGoogleScriptURL = (): string => {
 
 export const setGoogleScriptURL = (url: string) => {
   localStorage.setItem('battleforge_google_script_url', url.trim());
+  localStorage.setItem('battleforge_script_url_rev', SCRIPT_URL_MIGRATION_REV);
 };
 
 export const isDemoMode = (): boolean => {

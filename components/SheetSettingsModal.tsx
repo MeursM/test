@@ -894,6 +894,9 @@ function add11thMatchToSheet(data) {
   var lastRow = sheet.getLastRow();
   if (lastRow === 0) {
     sheet.appendRow(build11thHeaders());
+  } else if (lastRow === 1 && sheet.getLastColumn() < 20) {
+    var headers11 = build11thHeaders();
+    sheet.getRange(1, 1, 1, headers11.length).setValues([headers11]);
   } else if (lastRow > 1) {
     var val = sheet.getRange(lastRow, 1).getValue();
     if (typeof val === "number") nextId = val + 1;
