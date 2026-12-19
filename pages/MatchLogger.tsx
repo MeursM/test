@@ -13,6 +13,7 @@ import {
   getEditionRules,
   getSecondaryScoringRule,
   getPlayerRoundSecondaryRaw,
+  getTotalPrimaryScore,
   capRoundPrimary,
   capRoundSecondary,
   parseDetachments,
@@ -38,6 +39,13 @@ import { FullscreenButton } from '../components/ui/FullscreenButton';
 import { RoundInput } from '../components/RoundInput';
 import { MatchGraphs } from '../components/MatchGraphs';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { PhotoSlot } from '../components/PhotoSlot';
+import {
+  getDraftPhotos,
+  saveDraftPhoto,
+  clearDraftPhotos,
+  archiveDraftPhotos
+} from '../services/photoStorage';
 import { Settings, ArrowLeftRight, ChevronDown, BarChart3 } from 'lucide-react';
 
 const buildInitialState = (edition?: Edition): MatchState => ({
@@ -58,6 +66,10 @@ const buildInitialState = (edition?: Edition): MatchState => ({
   p2BattleReady: false,
   p1SecondaryMode: 'Tactical',
   p2SecondaryMode: 'Tactical',
+  p1PrimaryEndOfBattle: 0,
+  p2PrimaryEndOfBattle: 0,
+  p1PrimaryEobSelections: {},
+  p2PrimaryEobSelections: {},
   gameMode: 'Tournament',
   rounds: Array(5).fill(null).map((_, i) => ({
     roundNumber: i + 1,
@@ -234,6 +246,10 @@ export const MatchLogger: React.FC = () => {
         p2BattleReady: !!m.p2BattleReady,
         p1SecondaryMode: m.p1SecondaryMode || 'Tactical',
         p2SecondaryMode: m.p2SecondaryMode || 'Tactical',
+        p1PrimaryEndOfBattle: Number(m.p1PrimaryEndOfBattle) || 0,
+        p2PrimaryEndOfBattle: Number(m.p2PrimaryEndOfBattle) || 0,
+        p1PrimaryEobSelections: {},
+        p2PrimaryEobSelections: {},
         points: m.points || 2000,
         primaryMission: m.mission || '',
         gameMode: m.gameMode || 'Tournament',
@@ -271,6 +287,26 @@ export const MatchLogger: React.FC = () => {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [, setReRenderTrigger] = useState(0);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [startPhoto, setStartPhoto] = useState<string | undefined>(undefined);
+  const [endPhoto, setEndPhoto] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+    getDraftPhotos().then(draft => {
+      if (!active) return;
+      setStartPhoto(draft.startPhoto);
+      setEndPhoto(draft.endPhoto);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDraftPhotoChange = async (slot: 'start' | 'end', dataUrl: string | null) => {
+    await saveDraftPhoto(slot, dataUrl);
+    if (slot === 'start') setStartPhoto(dataUrl || undefined);
+    else setEndPhoto(dataUrl || undefined);
+  };
 
   useEffect(() => {
     if (!incomingState) {
@@ -383,6 +419,14 @@ export const MatchLogger: React.FC = () => {
         ...prev,
         edition: nextEdition,
         primaryMission: nextPrimaryMission,
+        ...(nextEdition === '10th'
+          ? {
+              p1PrimaryEndOfBattle: 0,
+              p2PrimaryEndOfBattle: 0,
+              p1PrimaryEobSelections: {},
+              p2PrimaryEobSelections: {}
+            }
+          : {}),
         detachmentP1:
           nextEdition === '10th'
             ? formatDetachments(parseDetachments(prev.detachmentP1).slice(0, 1))
@@ -578,25 +622,33 @@ export const MatchLogger: React.FC = () => {
   const activeRules = getEditionRules(matchData.edition);
 
   const liveTotals = useMemo(() => {
-    let p1Prim = 0, p1Sec = 0, p1Chal = 0;
-    let p2Prim = 0, p2Sec = 0, p2Chal = 0;
+    let p1Sec = 0, p1Chal = 0;
+    let p2Sec = 0, p2Chal = 0;
 
     matchData.rounds.forEach(r => {
-      p1Prim += capRoundPrimary(r.p1.primary, matchData.edition);
       p1Sec += capRoundSecondary(getPlayerRoundSecondaryRaw(r.p1), matchData.edition);
       p1Chal += r.p1.challenger;
 
-      p2Prim += capRoundPrimary(r.p2.primary, matchData.edition);
       p2Sec += capRoundSecondary(getPlayerRoundSecondaryRaw(r.p2), matchData.edition);
       p2Chal += r.p2.challenger;
     });
 
+    const p1Prim = getTotalPrimaryScore(
+      matchData.rounds.map(r => r.p1.primary),
+      matchData.edition,
+      matchData.p1PrimaryEndOfBattle
+    );
+    const p2Prim = getTotalPrimaryScore(
+      matchData.rounds.map(r => r.p2.primary),
+      matchData.edition,
+      matchData.p2PrimaryEndOfBattle
+    );
     const p1Br = activeRules.supportsBattleReady && matchData.p1BattleReady ? 10 : 0;
     const p2Br = activeRules.supportsBattleReady && matchData.p2BattleReady ? 10 : 0;
 
     return {
-      p1: Math.min(activeRules.primaryCap, p1Prim) + Math.min(activeRules.secondaryCap, p1Sec) + p1Chal + p1Br,
-      p2: Math.min(activeRules.primaryCap, p2Prim) + Math.min(activeRules.secondaryCap, p2Sec) + p2Chal + p2Br
+      p1: p1Prim + Math.min(activeRules.secondaryCap, p1Sec) + p1Chal + p1Br,
+      p2: p2Prim + Math.min(activeRules.secondaryCap, p2Sec) + p2Chal + p2Br
     };
   }, [matchData, activeRules]);
 
@@ -604,6 +656,9 @@ export const MatchLogger: React.FC = () => {
     const fresh = buildInitialState(globalEdition);
     setMatchData(fresh);
     setEditionSwitchNotice(null);
+    setStartPhoto(undefined);
+    setEndPhoto(undefined);
+    clearDraftPhotos();
     localStorage.removeItem('battleforge_match_v1');
     setActiveTab('setup');
     if (incomingState) {
@@ -621,7 +676,21 @@ export const MatchLogger: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      await submitMatchData(matchData);
+      const hasPhotos = !!(startPhoto || endPhoto);
+      const photoKey = hasPhotos ? matchData.photoKey || `photo-${Date.now()}` : matchData.photoKey;
+      const payloadToSubmit: MatchState = photoKey ? { ...matchData, photoKey } : matchData;
+
+      await submitMatchData(payloadToSubmit);
+
+      if (photoKey && hasPhotos) {
+        await archiveDraftPhotos(photoKey, {
+          player1: matchData.player1,
+          player2: matchData.player2,
+          date: new Date().toLocaleDateString('en-CA')
+        });
+        setStartPhoto(undefined);
+        setEndPhoto(undefined);
+      }
 
       const winner =
         liveTotals.p1 > liveTotals.p2
@@ -690,6 +759,8 @@ export const MatchLogger: React.FC = () => {
     setMatchData(prev => {
       const nextP1 = player === 'p1' ? fd : prev.p1ForceDisposition;
       const nextP2 = player === 'p2' ? fd : prev.p2ForceDisposition;
+      const prevResolvedP1 = getPrimaryMissionForDisposition(prev.p1ForceDisposition, prev.p2ForceDisposition);
+      const prevResolvedP2 = getPrimaryMissionForDisposition(prev.p2ForceDisposition, prev.p1ForceDisposition);
       const resolvedP1 = getPrimaryMissionForDisposition(nextP1, nextP2);
       const resolvedP2 = getPrimaryMissionForDisposition(nextP2, nextP1);
       const combined =
@@ -702,7 +773,13 @@ export const MatchLogger: React.FC = () => {
         ...prev,
         p1ForceDisposition: nextP1,
         p2ForceDisposition: nextP2,
-        primaryMission: prev.edition === '11th' ? combined : prev.primaryMission
+        primaryMission: prev.edition === '11th' ? combined : prev.primaryMission,
+        ...(prev.edition === '11th' && resolvedP1 !== prevResolvedP1
+          ? { p1PrimaryEndOfBattle: 0, p1PrimaryEobSelections: {} }
+          : {}),
+        ...(prev.edition === '11th' && resolvedP2 !== prevResolvedP2
+          ? { p2PrimaryEndOfBattle: 0, p2PrimaryEobSelections: {} }
+          : {})
       };
     });
   };
@@ -1251,6 +1328,13 @@ export const MatchLogger: React.FC = () => {
               </div>
             </div>
 
+            <PhotoSlot
+              label="Start of Game Photo"
+              subtitle="Optional · Saved on this device and linked to this match in History"
+              photo={startPhoto}
+              onChange={url => handleDraftPhotoChange('start', url)}
+            />
+
             <div className="flex justify-end">
               <Button onClick={() => setActiveTab(1)} className="w-full sm:w-auto min-h-[48px]">
                 Start Round 1 &rarr;
@@ -1340,6 +1424,15 @@ export const MatchLogger: React.FC = () => {
                   forceDisposition={matchData.p1ForceDisposition}
                   opponentDisposition={matchData.p2ForceDisposition}
                   onChange={d => updateRound(activeTab - 1, 'p1', d)}
+                  primaryEndOfBattle={matchData.p1PrimaryEndOfBattle || 0}
+                  primaryEobSelections={matchData.p1PrimaryEobSelections}
+                  onPrimaryEndOfBattleChange={(val, selections) =>
+                    setMatchData(prev => ({
+                      ...prev,
+                      p1PrimaryEndOfBattle: val,
+                      ...(selections !== undefined ? { p1PrimaryEobSelections: selections } : {})
+                    }))
+                  }
                   startingCp={getStartCpForRound(activeTab, 'p1')}
                   priorPrimary={p1Prior.primary}
                   priorSecondary={p1Prior.secondary}
@@ -1363,6 +1456,15 @@ export const MatchLogger: React.FC = () => {
                   forceDisposition={matchData.p2ForceDisposition}
                   opponentDisposition={matchData.p1ForceDisposition}
                   onChange={d => updateRound(activeTab - 1, 'p2', d)}
+                  primaryEndOfBattle={matchData.p2PrimaryEndOfBattle || 0}
+                  primaryEobSelections={matchData.p2PrimaryEobSelections}
+                  onPrimaryEndOfBattleChange={(val, selections) =>
+                    setMatchData(prev => ({
+                      ...prev,
+                      p2PrimaryEndOfBattle: val,
+                      ...(selections !== undefined ? { p2PrimaryEobSelections: selections } : {})
+                    }))
+                  }
                   startingCp={getStartCpForRound(activeTab, 'p2')}
                   priorPrimary={p2Prior.primary}
                   priorSecondary={p2Prior.secondary}
@@ -1370,6 +1472,15 @@ export const MatchLogger: React.FC = () => {
                 />
               </div>
             </div>
+
+            {activeTab === 5 && (
+              <PhotoSlot
+                label="End of Game Photo"
+                subtitle="Optional · Saved on this device and linked to this match in History"
+                photo={endPhoto}
+                onChange={url => handleDraftPhotoChange('end', url)}
+              />
+            )}
 
             <div className="pt-2">
               {activeTab === 5 ? (

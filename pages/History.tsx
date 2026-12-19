@@ -3,12 +3,20 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getMatchHistory, isDemoMode } from '../services/sheetsService';
 import { HistoricalMatch, Edition } from '../types';
-import { getEditionRules, capRoundPrimary, capRoundSecondary, getPrimaryMissionForDisposition } from '../constants';
+import {
+  getEditionRules,
+  capRoundPrimary,
+  capRoundSecondary,
+  getTotalPrimaryScore,
+  getPrimaryMissionForDisposition
+} from '../constants';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
 import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
+import { PhotoSlot } from '../components/PhotoSlot';
+import { getPhotosForMatch, saveMatchPhoto } from '../services/photoStorage';
 import { FullscreenButton } from '../components/ui/FullscreenButton';
 import { Settings } from 'lucide-react';
 
@@ -31,10 +39,15 @@ const getScore = (m: HistoricalMatch, p: 'p1' | 'p2') => {
   const brBonus = rules.supportsBattleReady && (p === 'p1' ? m.p1BattleReady : m.p2BattleReady) ? 10 : 0;
 
   if (m.rawRounds && m.rawRounds.length > 0) {
-      const prim = m.rawRounds.reduce((acc, r) => acc + capRoundPrimary(Number(r[p].primary)||0, edition), 0);
+      const eob = edition === '11th' ? (p === 'p1' ? m.p1PrimaryEndOfBattle : m.p2PrimaryEndOfBattle) || 0 : 0;
+      const prim = getTotalPrimaryScore(
+        m.rawRounds.map(r => Number(r[p].primary) || 0),
+        edition,
+        eob
+      );
       const sec = m.rawRounds.reduce((acc, r) => acc + capRoundSecondary(getHistoricalRoundSecondaryRaw(r[p]), edition), 0);
       const chal = m.rawRounds.reduce((acc, r) => acc + (Number(r[p].challenger)||0), 0);
-      return Math.min(rules.primaryCap, prim) + Math.min(rules.secondaryCap, sec) + chal + brBonus;
+      return prim + Math.min(rules.secondaryCap, sec) + chal + brBonus;
   }
   return p === 'p1' ? Number(m.p1Score) || 0 : Number(m.p2Score) || 0;
 }
@@ -260,15 +273,18 @@ export const History: React.FC = () => {
     const p1Br = rules.supportsBattleReady && m.p1BattleReady ? 10 : 0;
     const p2Br = rules.supportsBattleReady && m.p2BattleReady ? 10 : 0;
 
+    const p1Eob = m.edition === '11th' ? Math.max(0, Number(m.p1PrimaryEndOfBattle) || 0) : 0;
+    const p2Eob = m.edition === '11th' ? Math.max(0, Number(m.p2PrimaryEndOfBattle) || 0) : 0;
+
     let p1PrimSum = 0, p1SecSum = 0, p1ChalSum = 0;
     let p2PrimSum = 0, p2SecSum = 0, p2ChalSum = 0;
     
     const data = m.rawRounds.map(r => {
-       p1PrimSum += capRoundPrimary(Number(r.p1.primary)||0, m.edition);
+       p1PrimSum += capRoundPrimary(Number(r.p1.primary)||0, m.edition) + (r.round === 5 ? p1Eob : 0);
        p1SecSum += capRoundSecondary(getHistoricalRoundSecondaryRaw(r.p1), m.edition);
        p1ChalSum += (Number(r.p1.challenger)||0);
 
-       p2PrimSum += capRoundPrimary(Number(r.p2.primary)||0, m.edition);
+       p2PrimSum += capRoundPrimary(Number(r.p2.primary)||0, m.edition) + (r.round === 5 ? p2Eob : 0);
        p2SecSum += capRoundSecondary(getHistoricalRoundSecondaryRaw(r.p2), m.edition);
        p2ChalSum += (Number(r.p2.challenger)||0);
        
@@ -292,6 +308,41 @@ export const History: React.FC = () => {
 
   // --- SCORECARD COMPONENT ---
   const ScorecardModal: React.FC<{ match: HistoricalMatch; onClose: () => void }> = ({ match, onClose }) => {
+    const [matchPhotos, setMatchPhotos] = useState<{
+      id: string;
+      startPhoto?: string;
+      endPhoto?: string;
+    }>({ id: match.photoKey || String(match.id) });
+
+    useEffect(() => {
+      let active = true;
+      getPhotosForMatch(match).then(rec => {
+        if (!active) return;
+        setMatchPhotos({
+          id: rec?.id || match.photoKey || String(match.id),
+          startPhoto: rec?.startPhoto,
+          endPhoto: rec?.endPhoto
+        });
+      });
+      return () => {
+        active = false;
+      };
+    }, [match]);
+
+    const handleScorecardPhotoChange = async (slot: 'start' | 'end', dataUrl: string | null) => {
+      const targetId = matchPhotos.id || match.photoKey || String(match.id);
+      await saveMatchPhoto(targetId, slot, dataUrl, {
+        player1: match.player1,
+        player2: match.player2,
+        date: match.date
+      });
+      setMatchPhotos(prev => ({
+        ...prev,
+        id: targetId,
+        ...(slot === 'start' ? { startPhoto: dataUrl || undefined } : { endPhoto: dataUrl || undefined })
+      }));
+    };
+
     if (!match.rawRounds) return null;
 
     const getUniqueSecondaries = (player: 'p1' | 'p2') => {
@@ -434,7 +485,16 @@ export const History: React.FC = () => {
        const rounds = match.rawRounds || [];
        const rules = getEditionRules(match.edition);
        const primaryScores = rounds.map(r => capRoundPrimary(Number(r[type].primary)||0, match.edition));
-       const primaryCappedTotal = Math.min(rules.primaryCap, primaryScores.reduce((a, b) => a + b, 0));
+       const endOfBattlePrimary =
+         match.edition === '11th'
+           ? Math.max(0, Number(type === 'p1' ? match.p1PrimaryEndOfBattle : match.p2PrimaryEndOfBattle) || 0)
+           : 0;
+       const primaryRoundTotal = Math.min(rules.primaryCap, primaryScores.reduce((a, b) => a + b, 0));
+       const primaryCappedTotal = getTotalPrimaryScore(
+         rounds.map(r => Number(r[type].primary) || 0),
+         match.edition,
+         endOfBattlePrimary
+       );
        const secondaryCappedPerRound = rounds.map(r => capRoundSecondary(getHistoricalRoundSecondaryRaw(r[type]), match.edition));
        const secondaryCappedTotal = Math.min(rules.secondaryCap, secondaryCappedPerRound.reduce((a, b) => a + b, 0));
        const challScores = rounds.map(r => Number(r[type].challenger)||0);
@@ -472,7 +532,33 @@ export const History: React.FC = () => {
                   {[1,2,3,4,5].map(r => <div key={r} className="p-2.5 text-center font-mono">R{r}</div>)}
                   <div className="p-2.5 text-center">Total</div>
                </div>
-               <ScoreRow label={playerPrimaryLabel} data={primaryScores} type={type} cappedTotal={primaryCappedTotal} />
+               <ScoreRow label={playerPrimaryLabel} data={primaryScores} type={type} cappedTotal={primaryRoundTotal} />
+               {endOfBattlePrimary > 0 && (
+                 <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-xs sm:text-sm border-b border-white/5 bg-amber-500/[0.04]">
+                   <div className="p-2.5 text-amber-300 border-r border-white/5 truncate">
+                     End of Battle (Primary)
+                   </div>
+                   {[0,1,2,3,4].map(idx => (
+                     <div key={idx} className="p-2.5 text-center font-mono text-slate-600 border-r border-white/5">-</div>
+                   ))}
+                   <div className="p-2.5 text-center font-mono tabular-nums font-semibold text-amber-300 bg-white/[0.03]" title={`Capped Primary Total: ${primaryCappedTotal}/${rules.primaryCap}`}>
+                     +{endOfBattlePrimary}
+                   </div>
+                 </div>
+               )}
+               {endOfBattlePrimary > 0 && primaryRoundTotal + endOfBattlePrimary > rules.primaryCap && (
+                 <div className="grid grid-cols-[3fr_repeat(5,1fr)_1.5fr] text-xs border-b border-white/5 bg-white/[0.02]">
+                   <div className="p-2 text-slate-400 border-r border-white/5 truncate">
+                     Primary Total ({rules.primaryCap} max)
+                   </div>
+                   <div className="col-span-5 p-2 text-right font-mono text-amber-300/80 border-r border-white/5">
+                     Raw {primaryRoundTotal + endOfBattlePrimary} → capped
+                   </div>
+                   <div className="p-2 text-center font-mono tabular-nums font-semibold text-white bg-white/[0.04]">
+                     {primaryCappedTotal}
+                   </div>
+                 </div>
+               )}
                {secondaryList.map(m => (
                   <SecondaryRow key={m} mission={m} type={type} />
                ))}
@@ -539,6 +625,31 @@ export const History: React.FC = () => {
                </div>
                {renderPlayerSection(match.player1, match.army1, match.detachment1, 'p1', p1Cp)}
                {renderPlayerSection(match.player2, match.army2, match.detachment2, 'p2', p2Cp)}
+
+               <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
+                 <div>
+                   <h3 className="font-display text-base font-bold text-white tracking-wide uppercase">
+                     Match Photos
+                   </h3>
+                   <p className="text-[11px] text-slate-400">
+                     Stored locally on this device
+                   </p>
+                 </div>
+                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                   <PhotoSlot
+                     label="Start of Game"
+                     photo={matchPhotos.startPhoto}
+                     onChange={url => handleScorecardPhotoChange('start', url)}
+                     compact
+                   />
+                   <PhotoSlot
+                     label="End of Game"
+                     photo={matchPhotos.endPhoto}
+                     onChange={url => handleScorecardPhotoChange('end', url)}
+                     compact
+                   />
+                 </div>
+               </div>
             </div>
          </div>
       </div>

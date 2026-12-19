@@ -4,6 +4,7 @@ import {
   getEditionRules,
   capRoundPrimary,
   capRoundSecondary,
+  getTotalPrimaryScore,
   getPlayerRoundSecondaryRaw,
   FORCE_DISPOSITIONS,
   getPrimaryMissionForDisposition
@@ -126,6 +127,9 @@ const transformMatchToFlatData = (matchState: MatchState) => {
     p2BattleReady: !!matchState.p2BattleReady,
     p1SecondaryMode: matchState.p1SecondaryMode || 'Tactical',
     p2SecondaryMode: matchState.p2SecondaryMode || 'Tactical',
+    p1PrimaryEndOfBattle: Number(matchState.p1PrimaryEndOfBattle) || 0,
+    p2PrimaryEndOfBattle: Number(matchState.p2PrimaryEndOfBattle) || 0,
+    ...(matchState.photoKey ? { photoKey: matchState.photoKey } : {}),
     tournamentId: matchState.tournamentId,
     bracketMatchId: matchState.bracketMatchId,
     roundIndex: matchState.roundIndex,
@@ -199,8 +203,8 @@ const transformMatchToFlatData = (matchState: MatchState) => {
 const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
   const edition: Edition = matchState.edition || '10th';
   const rules = getEditionRules(edition);
-  let p1Prim = 0, p1Sec = 0, p1Chal = 0;
-  let p2Prim = 0, p2Sec = 0, p2Chal = 0;
+  let p1Sec = 0, p1Chal = 0;
+  let p2Sec = 0, p2Chal = 0;
 
   const rawRounds: HistoricalRoundData[] = matchState.rounds.map(r => {
     const p1RawRoundSec = getPlayerRoundSecondaryRaw(r.p1);
@@ -210,11 +214,9 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     const p1RoundSec = capRoundSecondary(p1RawRoundSec, edition);
     const p2RoundSec = capRoundSecondary(p2RawRoundSec, edition);
 
-    p1Prim += p1RoundPrim;
     p1Sec += p1RoundSec;
     p1Chal += r.p1.challenger;
 
-    p2Prim += p2RoundPrim;
     p2Sec += p2RoundSec;
     p2Chal += r.p2.challenger;
 
@@ -263,11 +265,31 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     };
   });
 
+  const p1PrimaryEndOfBattle =
+    edition === '11th' ? Math.max(0, Number(matchState.p1PrimaryEndOfBattle) || 0) : 0;
+  const p2PrimaryEndOfBattle =
+    edition === '11th' ? Math.max(0, Number(matchState.p2PrimaryEndOfBattle) || 0) : 0;
   const p1BattleReadyPts = rules.supportsBattleReady && matchState.p1BattleReady ? 10 : 0;
   const p2BattleReadyPts = rules.supportsBattleReady && matchState.p2BattleReady ? 10 : 0;
 
-  const p1Score = Math.min(rules.primaryCap, p1Prim) + Math.min(rules.secondaryCap, p1Sec) + p1Chal + p1BattleReadyPts;
-  const p2Score = Math.min(rules.primaryCap, p2Prim) + Math.min(rules.secondaryCap, p2Sec) + p2Chal + p2BattleReadyPts;
+  const p1Score =
+    getTotalPrimaryScore(
+      matchState.rounds.map(r => r.p1.primary),
+      edition,
+      p1PrimaryEndOfBattle
+    ) +
+    Math.min(rules.secondaryCap, p1Sec) +
+    p1Chal +
+    p1BattleReadyPts;
+  const p2Score =
+    getTotalPrimaryScore(
+      matchState.rounds.map(r => r.p2.primary),
+      edition,
+      p2PrimaryEndOfBattle
+    ) +
+    Math.min(rules.secondaryCap, p2Sec) +
+    p2Chal +
+    p2BattleReadyPts;
 
   const { p1PrimaryMission, p2PrimaryMission, combinedMission } = resolveMatchPrimaryLabels(matchState);
 
@@ -292,6 +314,9 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     p2BattleReady: !!matchState.p2BattleReady,
     p1SecondaryMode: matchState.p1SecondaryMode || 'Tactical',
     p2SecondaryMode: matchState.p2SecondaryMode || 'Tactical',
+    p1PrimaryEndOfBattle,
+    p2PrimaryEndOfBattle,
+    ...(matchState.photoKey ? { photoKey: matchState.photoKey } : {}),
     mission: combinedMission,
     p1Score,
     p2Score,
@@ -533,13 +558,18 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         const n = Number(val);
         return Number.isFinite(n) ? n : 0;
       };
+      const p1PrimaryEndOfBattle =
+        edition === '11th' ? Math.max(0, Number(m.p1PrimaryEndOfBattle) || 0) : 0;
+      const p2PrimaryEndOfBattle =
+        edition === '11th' ? Math.max(0, Number(m.p2PrimaryEndOfBattle) || 0) : 0;
       let resolvedP1Score = parseSafeScore(m.p1Score);
       let resolvedP2Score = parseSafeScore(m.p2Score);
       if (normalizedRawRounds && normalizedRawRounds.length > 0) {
-        const calcTotal = (pKey: 'p1' | 'p2', br: boolean) => {
-          const prim = normalizedRawRounds.reduce(
-            (sum, rr) => sum + capRoundPrimary(rr[pKey].primary, edition),
-            0
+        const calcTotal = (pKey: 'p1' | 'p2', br: boolean, eob: number) => {
+          const prim = getTotalPrimaryScore(
+            normalizedRawRounds.map(rr => rr[pKey].primary),
+            edition,
+            eob
           );
           const sec = normalizedRawRounds.reduce(
             (sum, rr) => sum + capRoundSecondary(rr[pKey].secondary, edition),
@@ -547,10 +577,10 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
           );
           const chal = normalizedRawRounds.reduce((sum, rr) => sum + rr[pKey].challenger, 0);
           const brPts = rules.supportsBattleReady && br ? 10 : 0;
-          return Math.min(rules.primaryCap, prim) + Math.min(rules.secondaryCap, sec) + chal + brPts;
+          return prim + Math.min(rules.secondaryCap, sec) + chal + brPts;
         };
-        resolvedP1Score = calcTotal('p1', p1BattleReady);
-        resolvedP2Score = calcTotal('p2', p2BattleReady);
+        resolvedP1Score = calcTotal('p1', p1BattleReady, p1PrimaryEndOfBattle);
+        resolvedP2Score = calcTotal('p2', p2BattleReady, p2PrimaryEndOfBattle);
       }
 
       return {
@@ -567,6 +597,9 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         p2BattleReady,
         p1SecondaryMode,
         p2SecondaryMode,
+        p1PrimaryEndOfBattle,
+        p2PrimaryEndOfBattle,
+        ...(m.photoKey ? { photoKey: String(m.photoKey) } : {}),
         p1Score: resolvedP1Score,
         p2Score: resolvedP2Score,
         rawRounds: normalizedRawRounds,

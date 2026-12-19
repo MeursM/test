@@ -75,6 +75,11 @@ export interface MatchSetup {
   p2BattleReady?: boolean;
   p1SecondaryMode?: SecondaryMode;
   p2SecondaryMode?: SecondaryMode;
+  p1PrimaryEndOfBattle?: number;
+  p2PrimaryEndOfBattle?: number;
+  p1PrimaryEobSelections?: Record<string, number[]>;
+  p2PrimaryEobSelections?: Record<string, number[]>;
+  photoKey?: string;
   gameMode: GameMode;
   // Tournament Metadata
   tournamentId?: string;
@@ -145,6 +150,9 @@ export interface HistoricalMatch {
   p2BattleReady?: boolean;
   p1SecondaryMode?: SecondaryMode;
   p2SecondaryMode?: SecondaryMode;
+  p1PrimaryEndOfBattle?: number;
+  p2PrimaryEndOfBattle?: number;
+  photoKey?: string;
   mission: string;
   p1Score: number;
   p2Score: number;
@@ -162,6 +170,10 @@ export interface ScoringGroup {
   description?: string;
   buttons: number[]; // e.g. [5, 10]
   max?: number; // e.g. 10
+  minRound?: number;
+  maxRound?: number;
+  timing?: string;
+  isEndOfBattle?: boolean;
 }
 
 export interface ScoringRule {

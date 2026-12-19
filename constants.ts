@@ -176,36 +176,913 @@ export const getPrimaryMissionForDisposition = (
 };
 
 export const PRIMARY_MISSION_NOTES_11TH: Record<string, string> = {
-  'Battlefield Dominance': 'Control objectives across Command phase & R5 end of turn; early turns reward holding more objectives.',
-  'Immovable Object': 'Hold central & No Man\'s Land objectives through Command phase and R5 end of turn.',
-  'Determined Acquisition': 'Take and Hold vs Disruption: secure and retain contested objectives.',
-  'Purge and Secure': 'Destroy enemy units on objectives and secure markers at end of turn / Command phase.',
-  'Inescapable Dominion': 'End of turn: +4 VP for 3+ objectives. R2+ Command / R5 end: +5 VP for 2+ obj, +4 VP for more than opponent.',
-  'Unstoppable Force': 'Purge the Foe vs Take and Hold: score by destroying units and pushing enemies off markers.',
-  'Meatgrinder': 'Purge the Foe mirror: score for enemy units destroyed and out-killing your opponent.',
-  'Punishment': 'Purge the Foe vs Disruption: punish exposed units and clear contested areas.',
-  'Consecrate': 'Purge the Foe vs Reconnaissance: hunt forward units and claim contested ground.',
-  "Destroyer's Wrath": 'Purge the Foe vs Priority Assets: disrupt asset runners and destroy key enemy units.',
-  'Death Trap': 'Disruption vs Take and Hold: deny opponent objective control and punish overextension.',
-  'Delaying Action': 'Disruption vs Purge the Foe: blunt enemy momentum and deny kill/control windows.',
-  'Outmanoeuvre': 'Disruption mirror: out-position your opponent and control shifting board zones.',
-  'Smoke and Mirrors': 'Disruption vs Reconnaissance: screen forward scouts and deny enemy board control.',
-  'Locate and Deny': 'Disruption vs Priority Assets: contest priority markers and block extraction actions.',
-  'Reconnaissance Sweep': 'Reconnaissance vs Take and Hold: project units into No Man\'s Land and enemy territory.',
-  'Triangulation': 'Reconnaissance vs Purge the Foe: maintain spread board presence while evading attrition.',
-  'Surveil the Foe': 'Reconnaissance vs Disruption: establish sightlines and hold multiple quarters/zones.',
-  'Gather Intel': 'Reconnaissance mirror: complete forward scouting & territory presence conditions.',
-  'Search and Scour': 'Reconnaissance vs Priority Assets: sweep priority zones and contest key assets.',
-  'Secure Asset': 'Priority Assets vs Take and Hold: complete tactical asset actions on contested objectives.',
-  'Vital Link': 'Priority Assets vs Purge the Foe: protect asset chains while performing objective actions.',
-  'Extract Relic': 'Priority Assets vs Disruption: secure and extract priority assets under interference.',
-  'Vanguard Operation': 'Priority Assets vs Reconnaissance: push forward to secure priority asset sites.',
-  'Sabotage': 'Priority Assets mirror: complete asset operations while contesting opponent sites.'
+  'Battlefield Dominance': 'R1–2 End of Turn: +2 VP more objectives. R2+ Command / R5 Turn: +3 VP per objective (+2 VP non-home if you hold home).',
+  'Immovable Object': 'Any round End of Turn: +3 VP for 1+ central obj. R2–4 Command / R5 Turn: +5 VP per non-home objective.',
+  'Determined Acquisition': 'Any round End of Turn: +2 VP newly controlled non-home obj. R2+ Command / R5 Turn: +3 VP/non-home obj (+3 VP if enemy territory).',
+  'Purge and Secure': 'Any round End of Turn: +3 VP kill near obj / from obj. R2+ Command / R5 Turn: +4 VP/non-home obj. R2+ Turn: +3 VP newly controlled.',
+  'Inescapable Dominion': 'Any round End of Turn: +4 VP for 3+ obj. R2+ Command / R5 Turn: +5 VP for 2+ obj, +4 VP more than opp. End of Battle: +5 VP opp home.',
+  'Unstoppable Force': 'Any round End of Turn: +3 VP kill. R2+ Command / R5 Turn: +4 VP/non-home obj. R2+ Turn: +3 VP newly controlled. End of Battle: +5 VP central.',
+  'Meatgrinder': 'Any round End of Turn: +3 VP kill. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. R2+ Turn: +5 VP out-kill prev turn, +5 VP opp home.',
+  'Punishment': 'Any round End of a Turn: +5 VP condemned unit removed. R2+ Command / R5 Turn: +4 VP 1+ non-home obj, +5 VP more obj. End of Battle: +8 VP opp home.',
+  'Consecrate': 'Any round End of Turn: 3 VP (1–2 consecrated) or 6 VP (3+). R2+ Command / R5 Turn: +4 VP 1+ non-home obj, +4 VP more obj. End of Battle: +5 VP opp home consecrated.',
+  "Destroyer's Wrath": 'Any round End of Turn: +3 VP kill. R2+ Command / R5 Turn: +4 VP 1+ non-home obj, +6 VP more obj. R2+ Turn: +4 VP out-kill prev turn.',
+  'Death Trap': 'Any round End of Turn: +2 VP/trapped area (+3 VP if obj), +3 VP kill in trapped area. R2+ Command / R5 Turn: +4 VP 1+ non-home obj.',
+  'Delaying Action': 'Any round End of Turn: +2 VP per kill. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. R2+ Turn: +3 VP central + expansion.',
+  'Outmanoeuvre': 'Any round End of Turn: +10 VP opp home. R1 Turn: +4 VP/non-home obj. R2–3 Command: +5 VP/non-home obj. R4–5 Turn: +6 VP/non-home obj.',
+  'Smoke and Mirrors': 'Any round End of Turn: +2 VP/decoyed obj (+2 VP enemy territory). R2+ Command / R5 Turn: +4 VP 1+ non-home obj. End of Battle: +10 VP 4+ decoyed.',
+  'Locate and Deny': 'Any round End of Turn: +4 VP kill near obj, +4 VP last marker held. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. End of Battle: +5 VP last marker held.',
+  'Reconnaissance Sweep': 'Any round End of Turn: 3/6 VP (3/4 quarters), +1 VP/kill. R2+ Command / R5 Turn: +3 VP 1+ non-home obj.',
+  'Triangulation': 'R2+ Command / R5 Turn: +4 VP 1+ non-home obj. R2+ Turn: 3/6/10 VP (1/2/3+ triangulated). End of Battle: +10 VP for 4+ obj.',
+  'Surveil the Foe': 'Any round End of Turn: +4 VP surveil. R2+ Command / R5 Turn: +4 VP 1+ non-home obj, +4 VP more obj. R2+ Turn: +5 VP no opp markers.',
+  'Gather Intel': 'R1 Turn: +6 VP central. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. R2+ Turn: +7 VP/Extract Intel. End of Battle: +5 VP 3+ markers, +5 VP opp home.',
+  'Search and Scour': 'Any round End of Turn: +3 VP central, +2 VP kill in terrain. R2+ Command / R5 Turn: +4 VP/non-home obj. End of Battle: +5 VP no enemy in territory.',
+  'Secure Asset': 'Any round End of Turn: +4 VP Secure Asset action, +2 VP kill near central. R2+ Command / R5 Turn: +4 VP 1+ non-home obj, +4 VP 3+ obj.',
+  'Vital Link': 'Any round End of Turn: +2 VP central (+1 VP per op marker). R2+ Command / R5 Turn: +4 VP 1+ non-home obj (+4 VP central). End of Battle: +10 VP opp home.',
+  'Extract Relic': 'Any round End of Turn: +4 VP sensor sweep, +3 VP kill near obj, +4 VP last opp marker. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. End of Battle: +5 VP last opp marker.',
+  'Vanguard Operation': 'Any round End of Turn: +4 VP vanguard op, +2 VP kill. R2+ Command / R5 Turn: +4 VP 1+ non-home obj. End of Battle: +10 VP opp home.',
+  'Sabotage': 'Any round End of Turn: +3 VP/sabotage (+2 VP enemy territory obj). R2+ Command / R5 Turn: +4 VP 1+ non-home obj.'
+};
+
+export const PRIMARY_SCORING_11TH: Record<string, ScoringRule> = {
+  'Battlefield Dominance': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Battlefield Dominance'],
+    max: 15,
+    groups: [
+      {
+        label: 'Control More Objectives',
+        description: 'You control more objectives than your opponent.',
+        timing: 'R1–2 · End of your turn',
+        minRound: 1,
+        maxRound: 2,
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Objectives Controlled',
+        description: '+3 VP for each objective you control.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [3, 3, 3, 3, 3],
+        max: 15
+      },
+      {
+        label: 'Home Objective Bonus',
+        description: '+2 VP per non-home objective if you control your home objective.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [2, 2, 2, 2],
+        max: 8
+      }
+    ]
+  },
+  'Immovable Object': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Immovable Object'],
+    max: 15,
+    groups: [
+      {
+        label: 'Central Objective Control',
+        description: 'You control one or more central objectives.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Non-Home Objectives Controlled',
+        description: '+5 VP for each objective you control (excluding home objective).',
+        timing: 'R2–4 · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [5, 5, 5, 5],
+        max: 15
+      }
+    ]
+  },
+  'Determined Acquisition': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Determined Acquisition'],
+    max: 15,
+    groups: [
+      {
+        label: 'Newly Controlled Objective',
+        description: 'Control 1+ non-home objective you did not control at the start of your turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Non-Home Objectives Controlled',
+        description: '+3 VP for each objective you control (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [3, 3, 3, 3],
+        max: 12
+      },
+      {
+        label: 'Enemy Territory Bonus',
+        description: '+3 VP for each of those objectives in your opponent\'s territory.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [3, 3],
+        max: 6
+      }
+    ]
+  },
+  'Purge and Secure': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Purge and Secure'],
+    max: 15,
+    groups: [
+      {
+        label: 'Objective Kill Condition',
+        description: 'Destroyed enemy unit from an objective OR enemy that started turn near an objective.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Non-Home Objectives Controlled',
+        description: '+4 VP for each objective you control (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4, 4, 4, 4],
+        max: 15
+      },
+      {
+        label: 'Newly Controlled Objective',
+        description: 'Control 1+ non-home objective you did not control at the start of your turn.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [3],
+        max: 3
+      }
+    ]
+  },
+  'Inescapable Dominion': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Inescapable Dominion'],
+    max: 15,
+    groups: [
+      {
+        label: 'Hold 3+ Objectives',
+        description: 'You control three or more objectives.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold 2+ / More Than Opponent',
+        description: '+5 VP for 2+ objectives controlled · +4 VP for controlling more than opponent.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [5, 4],
+        max: 9
+      },
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Unstoppable Force': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Unstoppable Force'],
+    max: 15,
+    groups: [
+      {
+        label: 'Enemy Unit Destroyed',
+        description: 'One or more enemy units were destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Non-Home Objectives Controlled',
+        description: '+4 VP for each objective you control (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4, 4, 4, 4],
+        max: 15
+      },
+      {
+        label: 'Newly Controlled Objective',
+        description: 'Control 1+ non-home objective you did not control at the start of your turn.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Control 1+ Central Objective',
+        description: 'You control one or more central objectives at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Meatgrinder': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Meatgrinder'],
+    max: 15,
+    groups: [
+      {
+        label: 'Enemy Unit Destroyed',
+        description: 'One or more enemy units were destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Out-Kill Previous Turn',
+        description: 'More enemy units destroyed this turn than friendly units destroyed in the previous turn.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [5],
+        max: 5
+      },
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Punishment': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Punishment'],
+    max: 15,
+    groups: [
+      {
+        label: 'Condemned Unit Removed',
+        description: '1+ condemned enemy unit left the battlefield this turn (can score on either turn).',
+        timing: 'Any round · End of a turn',
+        buttons: [5, 5],
+        max: 10
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold More Objectives',
+        description: 'You control more objectives than your opponent.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [5],
+        max: 5
+      },
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [8],
+        max: 8
+      }
+    ]
+  },
+  'Consecrate': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Consecrate'],
+    max: 15,
+    groups: [
+      {
+        label: 'Consecrated Objectives',
+        description: '3 VP for 1–2 consecrated objectives, OR 6 VP for 3+ (tap both for 6 VP).',
+        timing: 'Any round · End of your turn',
+        buttons: [3, 3],
+        max: 6
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold More Objectives',
+        description: 'You control more objectives than your opponent.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: "Opponent's Home Consecrated",
+        description: 'Your opponent\'s home objective is consecrated at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  "Destroyer's Wrath": {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH["Destroyer's Wrath"],
+    max: 15,
+    groups: [
+      {
+        label: 'Enemy Unit Destroyed',
+        description: 'One or more enemy units were destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold More Objectives',
+        description: 'You control more objectives than your opponent.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [6],
+        max: 6
+      },
+      {
+        label: 'Out-Kill Previous Turn',
+        description: 'More enemy units destroyed this turn than friendly units destroyed in the previous turn.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      }
+    ]
+  },
+  'Death Trap': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Death Trap'],
+    max: 15,
+    groups: [
+      {
+        label: 'Terrain Areas Trapped',
+        description: '+2 VP for each terrain area trapped this turn (Booby Trap action).',
+        timing: 'Any round · End of your turn',
+        buttons: [2, 2, 2, 2],
+        max: 8
+      },
+      {
+        label: 'Trapped Objective Bonus',
+        description: '+3 VP cumulative for each trapped terrain area that is an objective.',
+        timing: 'Any round · End of your turn',
+        buttons: [3, 3, 3],
+        max: 9
+      },
+      {
+        label: 'Kill in Trapped Terrain',
+        description: '1+ enemy unit that started turn within a terrain area destroyed (if area is trapped).',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      }
+    ]
+  },
+  'Delaying Action': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Delaying Action'],
+    max: 15,
+    groups: [
+      {
+        label: 'Enemy Units Destroyed',
+        description: '+2 VP for each enemy unit destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [2, 2, 2, 2, 2, 2],
+        max: 12
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objectives).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Central + Expansion Control',
+        description: 'You control 1+ central objective and 1+ expansion objective.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [3],
+        max: 3
+      }
+    ]
+  },
+  'Outmanoeuvre': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Outmanoeuvre'],
+    max: 15,
+    groups: [
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective.',
+        timing: 'Any round · End of your turn',
+        buttons: [10],
+        max: 10
+      },
+      {
+        label: 'Non-Home Objectives (R1)',
+        description: '+4 VP for each objective you control (excluding home objective).',
+        timing: 'R1 · End of your turn',
+        minRound: 1,
+        maxRound: 1,
+        buttons: [4, 4, 4, 4],
+        max: 15
+      },
+      {
+        label: 'Non-Home Objectives (R2–3)',
+        description: '+5 VP for each objective you control (excluding home objective).',
+        timing: 'R2–3 · End of Command phase',
+        minRound: 2,
+        maxRound: 3,
+        buttons: [5, 5, 5, 5],
+        max: 15
+      },
+      {
+        label: 'Non-Home Objectives (R4–5)',
+        description: '+6 VP for each objective you control (excluding home objective).',
+        timing: 'R4–5 · End of your turn',
+        minRound: 4,
+        maxRound: 5,
+        buttons: [6, 6, 6],
+        max: 15
+      }
+    ]
+  },
+  'Smoke and Mirrors': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Smoke and Mirrors'],
+    max: 15,
+    groups: [
+      {
+        label: 'Decoyed Objectives',
+        description: '+2 VP for each objective that is decoyed (Decoy action).',
+        timing: 'Any round · End of your turn',
+        buttons: [2, 2, 2, 2],
+        max: 8
+      },
+      {
+        label: 'Enemy Territory Decoy Bonus',
+        description: '+2 VP cumulative for each decoyed objective in your opponent\'s territory.',
+        timing: 'Any round · End of your turn',
+        buttons: [2, 2],
+        max: 4
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: '4+ Objectives Decoyed',
+        description: 'Four or more objectives are decoyed at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [10],
+        max: 10
+      }
+    ]
+  },
+  'Locate and Deny': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Locate and Deny'],
+    max: 15,
+    groups: [
+      {
+        label: 'Kill Near Objective',
+        description: '1+ enemy unit that started turn within range of an objective was destroyed.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Final Operation Marker Held',
+        description: 'Only 1 of your operation markers remains & your unit holds its terrain uncontested.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Final Operation Marker Held',
+        description: 'Only 1 operation marker remains & your unit holds its terrain uncontested at end of battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Reconnaissance Sweep': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Reconnaissance Sweep'],
+    max: 15,
+    groups: [
+      {
+        label: 'Table Quarters Presence',
+        description: '3 VP for 3 quarters (>6" from centre), OR 6 VP for all 4 quarters (tap both for 6 VP).',
+        timing: 'Any round · End of your turn',
+        buttons: [3, 3],
+        max: 6
+      },
+      {
+        label: 'Enemy Units Destroyed',
+        description: '+1 VP for each enemy unit destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [1, 1, 1, 1, 1, 1],
+        max: 6
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [3],
+        max: 3
+      }
+    ]
+  },
+  'Triangulation': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Triangulation'],
+    max: 15,
+    groups: [
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Objectives Triangulated',
+        description: '1 obj = 3 VP · 2 obj = 6 VP (3+3) · 3+ obj = 10 VP (3+3+4).',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [3, 3, 4],
+        max: 10
+      },
+      {
+        label: 'Control 4+ Objectives',
+        description: 'You control four or more objectives at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [10],
+        max: 10
+      }
+    ]
+  },
+  'Surveil the Foe': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Surveil the Foe'],
+    max: 15,
+    groups: [
+      {
+        label: 'Surveilled Enemy Unit',
+        description: '1+ enemy unit surveilled this turn (not solely on marked objectives).',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold More Objectives',
+        description: 'You control more objectives than your opponent.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'No Opponent Operation Markers',
+        description: 'None of your opponent\'s operation markers are on the battlefield.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Gather Intel': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Gather Intel'],
+    max: 15,
+    groups: [
+      {
+        label: 'Central Objective Control',
+        description: 'You control one or more central objectives.',
+        timing: 'R1 · End of your turn',
+        minRound: 1,
+        maxRound: 1,
+        buttons: [6],
+        max: 6
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Extract Intelligence Action',
+        description: '+7 VP for each friendly unit that completed Extract Intelligence this turn.',
+        timing: 'R2+ · End of your turn',
+        minRound: 2,
+        buttons: [7, 7],
+        max: 14
+      },
+      {
+        label: 'Operation Markers (3+) / Opp Home',
+        description: '+5 VP for 3+ operation markers on battlefield · +5 VP if 1 is on opponent\'s home objective.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5, 5],
+        max: 10
+      }
+    ]
+  },
+  'Search and Scour': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Search and Scour'],
+    max: 15,
+    groups: [
+      {
+        label: 'Central Objective Control',
+        description: 'You control one or more central objectives.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Kill Unit in Terrain Area',
+        description: '1+ enemy unit that started the turn within a terrain area was destroyed.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Non-Home Objectives Controlled',
+        description: '+4 VP for each objective you control (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4, 4, 4, 4],
+        max: 15
+      },
+      {
+        label: 'Territory Clear of Enemies',
+        description: 'No enemy units are wholly within your territory at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Secure Asset': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Secure Asset'],
+    max: 15,
+    groups: [
+      {
+        label: 'Asset Secured',
+        description: 'A friendly unit completed the Secure Asset action this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Kill Near Central Objective',
+        description: '1+ enemy unit that started turn within range of a central objective destroyed.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold 3+ Objectives',
+        description: 'You control three or more objectives.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      }
+    ]
+  },
+  'Vital Link': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Vital Link'],
+    max: 15,
+    groups: [
+      {
+        label: 'Central Objective Control',
+        description: 'You control one or more central objectives.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Operation Markers on Central Obj',
+        description: '+1 VP cumulative for each operation marker within controlled central objective(s).',
+        timing: 'Any round · End of your turn',
+        buttons: [1, 1, 1, 1, 1],
+        max: 5
+      },
+      {
+        label: 'Non-Home Objective (+ Central)',
+        description: '+4 VP for 1+ non-home obj · +4 VP cumulative if 1+ is a central objective.',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4, 4],
+        max: 8
+      },
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [10],
+        max: 10
+      }
+    ]
+  },
+  'Extract Relic': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Extract Relic'],
+    max: 15,
+    groups: [
+      {
+        label: 'Sensor Sweep Action',
+        description: 'A friendly unit performed a sensor sweep this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Kill Near Objective',
+        description: '1+ enemy unit that started turn within range of an objective was destroyed.',
+        timing: 'Any round · End of your turn',
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Final Opponent Marker Held',
+        description: 'Only 1 opp operation marker remains & your unit holds its terrain uncontested.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Final Opponent Marker Held',
+        description: 'Only 1 opp operation marker remains & your unit holds its terrain uncontested at end of battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [5],
+        max: 5
+      }
+    ]
+  },
+  'Vanguard Operation': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Vanguard Operation'],
+    max: 15,
+    groups: [
+      {
+        label: 'Vanguard Operation Action',
+        description: 'A friendly unit performed a vanguard operation this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: 'Enemy Unit Destroyed',
+        description: 'One or more enemy units were destroyed this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      },
+      {
+        label: "Control Opponent's Home Objective",
+        description: 'You control your opponent\'s home objective at the end of the battle.',
+        timing: 'End of the battle (no 15/rd cap)',
+        isEndOfBattle: true,
+        buttons: [10],
+        max: 10
+      }
+    ]
+  },
+  'Sabotage': {
+    type: 'additive',
+    description: PRIMARY_MISSION_NOTES_11TH['Sabotage'],
+    max: 15,
+    groups: [
+      {
+        label: 'Units Committing Sabotage',
+        description: '+3 VP for each friendly unit that committed sabotage this turn.',
+        timing: 'Any round · End of your turn',
+        buttons: [3, 3, 3, 3],
+        max: 12
+      },
+      {
+        label: 'Enemy Territory Sabotage Bonus',
+        description: '+2 VP cumulative for each unit sabotaging within range of an enemy territory objective.',
+        timing: 'Any round · End of your turn',
+        buttons: [2, 2],
+        max: 4
+      },
+      {
+        label: 'Hold 1+ Non-Home Objective',
+        description: 'You control one or more objectives (excluding home objective).',
+        timing: 'R2+ · Command phase (R5: End of turn)',
+        minRound: 2,
+        buttons: [4],
+        max: 4
+      }
+    ]
+  }
 };
 
 export const ELEVENTH_PRIMARY_RULE: ScoringRule = {
   type: 'quick',
-  description: 'Score conditions listed on your Force Disposition Primary card (max 15 VP per Battle Round, 45 VP total).',
+  description: 'Select both Force Dispositions in Setup to unlock mission-specific VP buttons (max 15 VP/round, 45 VP total).',
   buttons: [1, 2, 3, 4, 5],
   optionLabels: {
     1: 'Minor bonus or single-point marker condition (+1 VP)',
@@ -472,195 +1349,216 @@ export const SECONDARIES_11TH = [
 export const SECONDARY_SCORING_11TH: Record<string, ScoringRule> = {
   "A GRIEVOUS BLOW": {
     type: 'tiered',
-    description: 'Score by destroying an enemy unit with a Starting Strength of 13+ models.',
+    description: 'End of a turn: Destroy 1+ enemy unit with a Starting Strength of 13+ models (up to 5 VP Tactical). Optional redraw if none exist.',
     options: [0, 5],
     optionLabels: {
-      0: 'No enemy unit with 13+ starting models destroyed',
-      5: 'Destroyed an enemy unit with 13+ starting models'
+      0: 'No enemy unit with 13+ starting strength destroyed',
+      5: 'Destroyed 1+ enemy unit with 13+ starting strength (5 VP)'
     },
     max: 5
   },
   "A TEMPTING TARGET": {
     type: 'tiered',
-    description: 'Opponent picks a No Man\'s Land objective; control it at the end of your turn.',
+    description: 'When drawn, opponent selects a No Man\'s Land objective (excluding home). End of your turn: control it.',
     options: [0, 5],
     optionLabels: {
       0: 'Do not control the chosen Tempting Target objective',
-      5: 'Control the chosen Tempting Target objective at end of turn'
+      5: 'Control the chosen Tempting Target objective (5 VP)'
     },
     max: 5
   },
   "ASSASSINATION": {
     type: 'tiered',
-    description: 'Tactical (End of either player\'s turn): Destroy 1+ enemy Character this turn, or have all enemy Characters destroyed.',
+    description: 'End of a turn (Tactical): Destroy 1+ enemy Character model this turn, or have all enemy Characters destroyed.',
     options: [0, 5],
     optionLabels: {
       0: 'No enemy Character models destroyed',
-      5: '1+ enemy Character destroyed this turn (or all destroyed)'
+      5: '1+ enemy Character destroyed this turn (or all destroyed) (5 VP)'
     },
     max: 5
   },
   "BEACON": {
     type: 'tiered',
-    description: 'Select a friendly unit when drawn; keep it alive outside your deployment zone.',
+    description: 'Pick a friendly beacon unit when drawn. End of opponent\'s turn or R5: keep it alive outside your DZ / territory.',
     options: [0, 3, 5],
     optionLabels: {
-      0: 'Beacon unit destroyed or still in own deployment zone',
-      3: 'Beacon unit alive outside your deployment zone (tier 1)',
-      5: 'Beacon unit alive in forward / opponent territory (5 VP)'
+      0: 'Beacon unit destroyed or still in your deployment zone',
+      3: 'Beacon unit alive outside your deployment zone (3 VP)',
+      5: 'Beacon unit alive outside your territory (5 VP)'
     },
     max: 5
   },
   "BEHIND ENEMY LINES": {
     type: 'tiered',
-    description: 'End of turn: have eligible friendly units wholly within opponent\'s deployment zone.',
-    options: [0, 3, 4, 5],
+    description: 'End of your turn: 3 VP per eligible friendly unit wholly within opponent\'s deployment zone (up to 5 VP). Optional redraw in R1.',
+    options: [0, 3, 5],
     optionLabels: {
       0: 'No eligible units wholly in opponent\'s deployment zone',
-      3: '1 unit wholly within opponent\'s deployment zone',
-      4: '2 units wholly within opponent\'s deployment zone (tier 2)',
-      5: '2+ units wholly within opponent\'s deployment zone (5 VP)'
+      3: '1 eligible unit wholly within opponent\'s deployment zone (3 VP)',
+      5: '2+ eligible units wholly within opponent\'s deployment zone (5 VP max)'
     },
     max: 5
   },
   "BRING IT DOWN": {
     type: 'tiered',
-    description: 'Tactical: Destroy 1+ enemy Monster or Vehicle model with 10+ Wounds this turn (or all eligible destroyed).',
+    description: 'End of a turn (Tactical): Destroy 1+ enemy model with W 10+ this turn (up to 5 VP). Optional redraw if none exist.',
     options: [0, 5],
     optionLabels: {
-      0: 'No eligible enemy Monster or Vehicle destroyed',
-      5: '1+ Monster or Vehicle with 10+ Wounds destroyed this turn'
+      0: 'No enemy model with W 10+ destroyed',
+      5: '1+ enemy model with W 10+ destroyed this turn (5 VP)'
     },
     max: 5
   },
   "BURDEN OF TRUST": {
     type: 'tiered',
-    description: 'Assign friendly units to guard objectives you control outside your deployment zone.',
+    description: 'End of opponent\'s turn or R5: 2 VP per guarded objective you control (up to 5 VP).',
     options: [0, 2, 4, 5],
     optionLabels: {
       0: 'No guarded objectives held',
-      2: '1 objective successfully guarded (2 VP)',
-      4: '2 objectives successfully guarded (4 VP)',
-      5: 'Maximum guarded objective threshold achieved (5 VP)'
+      2: '1 objective guarded (2 VP)',
+      4: '2 objectives guarded (4 VP)',
+      5: '3+ objectives guarded (5 VP max)'
     },
     max: 5
   },
   "CENTRE GROUND": {
     type: 'tiered',
-    description: 'End of your turn: hold the centre of the battlefield without enemy contestation.',
+    description: 'End of your turn: 1+ eligible friendly unit within 3" of centre, with no enemy within 3" (3 VP) or 6" (5 VP).',
     options: [0, 3, 5],
     optionLabels: {
       0: 'Centre contested by enemy units or uncontrolled',
-      3: 'Hold near the centre of the battlefield uncontested',
-      5: 'Strictly control the centre zone uncontested (5 VP)'
+      3: 'No enemy within 3" of centre & friendly within 3" (3 VP)',
+      5: 'No enemy within 6" of centre & friendly within 3" (5 VP)'
     },
     max: 5
   },
   "CLEANSE": {
     type: 'tiered',
-    description: 'Complete the Cleanse action on objectives outside your deployment zone.',
-    options: [0, 2, 4, 5],
+    description: 'End of your turn: Complete the Cleanse action on non-home objectives (optional redraw if Plunder is active).',
+    options: [0, 2, 5],
     optionLabels: {
       0: 'Cleanse action not completed',
-      2: '1 objective marker cleansed',
-      4: '2 objective markers cleansed',
-      5: 'Full tactical Cleanse threshold completed (5 VP)'
+      2: '1 objective cleansed this turn (2 VP)',
+      5: '2 or more objectives cleansed this turn (5 VP)'
     },
     max: 5
   },
   "DEFEND STRONGHOLD": {
-    type: 'tiered',
-    description: 'Control objective marker(s) in your own deployment zone (Battle Round 2+).',
-    options: [0, 3],
-    optionLabels: {
-      0: 'Home objective not controlled',
-      3: 'Control 1+ objective in your deployment zone'
-    },
-    max: 3
+    type: 'additive',
+    description: 'R2+, End of opponent\'s turn or R5 (mandatory redraw in R1): Control home objective (+3 VP) + no enemy in your DZ (+2 VP).',
+    groups: [
+      {
+        label: 'Control Home Objective',
+        description: 'You control your home objective.',
+        timing: 'R2+ · End of opponent\'s turn / R5',
+        minRound: 2,
+        buttons: [3],
+        max: 3
+      },
+      {
+        label: 'Deployment Zone Clear Bonus',
+        description: 'No enemy units are within your deployment zone (cumulative).',
+        timing: 'R2+ · End of opponent\'s turn / R5',
+        minRound: 2,
+        buttons: [2],
+        max: 2
+      }
+    ],
+    max: 5
   },
   "DISPLAY OF MIGHT": {
-    type: 'tiered',
-    description: 'Have more friendly units in No Man\'s Land than your opponent (Battle Round 2+).',
-    options: [0, 4],
-    optionLabels: {
-      0: 'Do not outnumber opponent in No Man\'s Land',
-      4: 'More friendly units in No Man\'s Land than opponent'
-    },
-    max: 4
+    type: 'additive',
+    description: 'Any battle round: Have more eligible friendly units than enemy units wholly within No Man\'s Land.',
+    groups: [
+      {
+        label: 'End of Your Turn',
+        description: 'More friendly units than enemy units wholly in No Man\'s Land.',
+        timing: 'Any round · End of your turn',
+        buttons: [2],
+        max: 2
+      },
+      {
+        label: "End of Opponent's Turn",
+        description: 'More friendly units than enemy units wholly in No Man\'s Land.',
+        timing: "Any round · End of opponent's turn",
+        buttons: [5],
+        max: 5
+      }
+    ],
+    max: 7
   },
   "ENGAGE ON ALL FRONTS": {
     type: 'tiered',
-    description: 'Tactical (End of turn): occupy 3 or all 4 table quarters with eligible friendly units.',
+    description: 'End of your turn (Tactical): Have eligible units wholly in 3 or 4 table quarters (>6" from centre).',
     options: [0, 3, 5],
     optionLabels: {
-      0: 'Fewer than 3 table quarters occupied',
-      3: '3 table quarters occupied (Tactical: 3 VP)',
-      5: 'All 4 table quarters occupied (Tactical: 5 VP)'
+      0: 'Presence in fewer than 3 table quarters',
+      3: 'Presence in 3 table quarters (Tactical: 3 VP)',
+      5: 'Presence in all 4 table quarters (Tactical: 5 VP)'
     },
     max: 5
   },
   "FORWARD POSITION": {
     type: 'tiered',
-    description: 'Control forward No Man\'s Land objective(s) excluding the central objective (R2+).',
+    description: 'End of your turn: Control opponent\'s home objective and/or each expansion objective. Optional redraw in R1.',
     options: [0, 5],
     optionLabels: {
-      0: 'Forward No Man\'s Land condition not met',
-      5: 'Control eligible forward No Man\'s Land objective(s)'
+      0: 'Condition not met',
+      5: 'Control opponent\'s home and/or each expansion objective (5 VP)'
     },
     max: 5
   },
   "NO PRISONERS": {
     type: 'tiered',
-    description: 'Destroy enemy units during the turn (up to 5 VP).',
+    description: 'End of a turn: 2 VP for each enemy unit destroyed this turn (up to 5 VP).',
     options: [0, 2, 4, 5],
     optionLabels: {
       0: '0 enemy units destroyed',
-      2: '1 enemy unit destroyed',
-      4: '2 enemy units destroyed',
+      2: '1 enemy unit destroyed (2 VP)',
+      4: '2 enemy units destroyed (4 VP)',
       5: '3 or more enemy units destroyed (5 VP max)'
     },
     max: 5
   },
   "OUTFLANK": {
     type: 'tiered',
-    description: 'Have units within 6" of battlefield edges outside your deployment zone.',
+    description: 'End of your turn: Eligible units within 6" of battlefield edges outside your territory.',
     options: [0, 3, 5],
     optionLabels: {
-      0: 'No units on eligible board edges outside your DZ',
-      3: 'Unit within 6" of 1 board edge outside your DZ',
-      5: 'Units within 6" of opposite board edges outside your DZ'
+      0: 'No eligible units within 6" of edge outside territory',
+      3: '1+ unit within 6" of 1+ edge outside territory (3 VP)',
+      5: '2+ units within 6" of opposite edges (1+ outside territory) (5 VP)'
     },
     max: 5
   },
   "OVERWHELMING FORCE": {
     type: 'tiered',
-    description: 'Destroy enemy units within range of an objective marker.',
+    description: 'End of a turn: 3 VP per enemy unit destroyed that started the turn within range of an objective (up to 5 VP).',
     options: [0, 3, 5],
     optionLabels: {
       0: 'No enemy unit on an objective destroyed',
-      3: '1 enemy unit within range of an objective destroyed',
-      5: '2 or more enemy units on objectives destroyed (5 VP)'
+      3: '1 enemy unit on an objective destroyed (3 VP)',
+      5: '2 or more enemy units on objectives destroyed (5 VP max)'
     },
     max: 5
   },
   "PLUNDER": {
     type: 'tiered',
-    description: 'Perform the Plunder action on a terrain feature outside your deployment zone.',
-    options: [0, 3, 5],
+    description: 'End of your turn: Perform the Plunder action in a terrain area outside your territory (optional redraw if Cleanse is active).',
+    options: [0, 5],
     optionLabels: {
       0: 'Plunder action not completed',
-      3: 'Partial / secondary Plunder condition completed (3 VP)',
-      5: 'Completed Plunder action on terrain outside your territory'
+      5: 'Terrain area outside your territory plundered this turn (5 VP)'
     },
     max: 5
   },
   "SECURE NO MAN'S LAND": {
     type: 'tiered',
-    description: 'Control the required No Man\'s Land objectives at the end of your turn.',
+    description: 'End of your turn: Control two or more objectives within No Man\'s Land (excluding home objective).',
     options: [0, 5],
     optionLabels: {
-      0: 'No Man\'s Land control threshold not met',
-      5: 'Control required No Man\'s Land objectives (5 VP)'
+      0: 'Fewer than 2 No Man\'s Land objectives controlled',
+      5: 'Control 2+ objectives within No Man\'s Land (5 VP)'
     },
     max: 5
   }
@@ -818,104 +1716,47 @@ export const SECONDARY_SCORING_FIXED_10TH: Record<string, ScoringRule> = {
   }
 };
 
-// --- Fixed Mode Secondary Scoring Overrides (11th Edition CA 2026-27) ---
+// --- Fixed Mode Secondary Scoring Overrides (11th Edition CA 2026-27: strictly 4 cards) ---
 export const SECONDARY_SCORING_11TH_FIXED: Record<string, ScoringRule> = {
   "A GRIEVOUS BLOW": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): Destroy an enemy unit with a Starting Strength of 13+ models.',
-    options: [0, 4],
-    optionLabels: {
-      0: 'No enemy unit with 13+ starting models destroyed',
-      4: 'Destroyed enemy unit with 13+ starting models (Fixed: 4 VP)'
-    },
-    max: 4
-  },
-  "A TEMPTING TARGET": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): Control the chosen Tempting Target objective at the end of your turn.',
-    options: [0, 4],
-    optionLabels: {
-      0: 'Do not control the chosen Tempting Target objective',
-      4: 'Control the Tempting Target objective at end of turn (Fixed: 4 VP)'
-    },
-    max: 4
+    type: 'cumulative',
+    description: 'Fixed (Max 20 VP/card): 4 VP for each enemy unit with a starting strength of 13+ destroyed this turn.',
+    increment: 4,
+    max: 20
   },
   "ASSASSINATION": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): 3 VP per enemy Character destroyed (+1 VP if 4+ Wounds / Warlord).',
-    options: [0, 3, 4, 6, 8],
-    optionLabels: {
-      0: 'No enemy Character models destroyed',
-      3: '1 enemy Character destroyed (Fixed: 3 VP)',
-      4: '1 enemy Character with 4+ Wounds or Warlord destroyed (Fixed: 4 VP)',
-      6: '2 enemy Characters destroyed (Fixed: 6 VP)',
-      8: '2+ heavy Characters or Warlord + Character destroyed (Fixed: 8 VP)'
-    },
-    max: 8
-  },
-  "BEHIND ENEMY LINES": {
-    type: 'tiered',
-    description: 'Fixed (End of turn, max 20 VP game): Have eligible friendly units wholly in opponent\'s deployment zone.',
-    options: [0, 2, 3, 4],
-    optionLabels: {
-      0: 'No eligible units wholly in opponent\'s deployment zone',
-      2: '1 unit wholly within opponent\'s deployment zone (Fixed: 2 VP)',
-      3: '1+ unit with forward condition met (Fixed: 3 VP)',
-      4: '2 or more units wholly within opponent\'s deployment zone (Fixed: 4 VP)'
-    },
-    max: 4
+    type: 'additive',
+    description: 'Fixed (Max 20 VP/card): 3 VP for each enemy Character model destroyed + 1 VP for each with W 4+.',
+    groups: [
+      {
+        label: 'Characters Destroyed',
+        description: '+3 VP per enemy Character model destroyed this turn.',
+        buttons: [3, 3, 3, 3, 3],
+        max: 15
+      },
+      {
+        label: 'Wounds 4+ Bonus',
+        description: '+1 VP cumulative for each destroyed Character with W 4+.',
+        buttons: [1, 1, 1, 1, 1],
+        max: 5
+      }
+    ],
+    max: 20
   },
   "BRING IT DOWN": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): Destroy enemy Monster or Vehicle models (up to 4 VP per turn).',
-    options: [0, 2, 4],
-    optionLabels: {
-      0: 'No enemy Monster or Vehicle destroyed',
-      2: '1 Monster/Vehicle destroyed (Fixed: 2 VP)',
-      4: 'High-Wound or multiple Monsters/Vehicles destroyed (Fixed: 4 VP)'
-    },
-    max: 4
-  },
-  "CLEANSE": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): Complete the Cleanse action on objectives outside your deployment zone.',
-    options: [0, 2, 4],
-    optionLabels: {
-      0: 'Cleanse action not completed',
-      2: '1 objective marker cleansed (Fixed: 2 VP)',
-      4: '2 or more objective markers cleansed (Fixed: 4 VP)'
-    },
-    max: 4
-  },
-  "DISPLAY OF MIGHT": {
-    type: 'tiered',
-    description: 'Fixed (Battle Round 2+, max 20 VP game): Have more friendly units in No Man\'s Land than opponent.',
-    options: [0, 3],
-    optionLabels: {
-      0: 'Do not outnumber opponent in No Man\'s Land',
-      3: 'More friendly units in No Man\'s Land than opponent (Fixed: 3 VP)'
-    },
-    max: 3
+    type: 'cumulative',
+    description: 'Fixed (Max 20 VP/card): 4 VP for each enemy model with W 10+ destroyed this turn.',
+    increment: 4,
+    max: 20
   },
   "ENGAGE ON ALL FRONTS": {
     type: 'tiered',
-    description: 'Fixed (End of turn, max 20 VP game): Occupy 3 or 4 table quarters with eligible units.',
+    description: 'Fixed (End of turn, max 20 VP/card): Presence in 3 or 4 table quarters (>6" from centre).',
     options: [0, 2, 4],
     optionLabels: {
-      0: 'Fewer than 3 table quarters occupied',
-      2: '3 table quarters occupied (Fixed: 2 VP)',
-      4: 'All 4 table quarters occupied (Fixed: 4 VP)'
-    },
-    max: 4
-  },
-  "PLUNDER": {
-    type: 'tiered',
-    description: 'Fixed (Max 20 VP game): Perform the Plunder action on terrain outside your deployment zone.',
-    options: [0, 2, 4],
-    optionLabels: {
-      0: 'Plunder action not completed',
-      2: 'Partial Plunder condition completed (Fixed: 2 VP)',
-      4: 'Completed Plunder action on terrain outside your territory (Fixed: 4 VP)'
+      0: 'Presence in fewer than 3 table quarters',
+      2: 'Presence in 3 table quarters (Fixed: 2 VP)',
+      4: 'Presence in all 4 table quarters (Fixed: 4 VP)'
     },
     max: 4
   }
@@ -957,7 +1798,7 @@ export const EDITION_RULES: Record<Edition, EditionRules> = {
     secondaries: SECONDARIES_11TH,
     secondaryScoring: SECONDARY_SCORING_11TH,
     coreStratagems: GENERAL_STRATAGEMS_11TH,
-    r1Restricted: ['DISPLAY OF MIGHT', 'DEFEND STRONGHOLD', 'BEHIND ENEMY LINES', 'FORWARD POSITION'],
+    r1Restricted: ['DEFEND STRONGHOLD'],
     fixedEligible: [
       'A GRIEVOUS BLOW',
       'ASSASSINATION',
@@ -978,6 +1819,46 @@ export const setPreferredEdition = (edition: Edition): void => {
 
 export const getEditionRules = (edition?: Edition): EditionRules => {
   return EDITION_RULES[edition === '11th' ? '11th' : '10th'];
+};
+
+export const getPrimaryScoringRuleForRound = (
+  edition: Edition | undefined,
+  primaryMission: string,
+  roundNumber: number
+): ScoringRule => {
+  if (edition !== '11th') {
+    return PRIMARY_SCORING[primaryMission] || PRIMARY_SCORING['default'];
+  }
+  const fullRule = PRIMARY_SCORING_11TH[primaryMission];
+  if (!fullRule) return ELEVENTH_PRIMARY_RULE;
+  const roundGroups = (fullRule.groups || []).filter(g => {
+    if (g.isEndOfBattle) return false;
+    if (g.minRound !== undefined && roundNumber < g.minRound) return false;
+    if (g.maxRound !== undefined && roundNumber > g.maxRound) return false;
+    return true;
+  });
+  return {
+    ...fullRule,
+    groups: roundGroups
+  };
+};
+
+export const getEndOfBattlePrimaryRule = (
+  edition: Edition | undefined,
+  primaryMission: string
+): ScoringRule | null => {
+  if (edition !== '11th') return null;
+  const fullRule = PRIMARY_SCORING_11TH[primaryMission];
+  if (!fullRule) return null;
+  const eobGroups = (fullRule.groups || []).filter(g => g.isEndOfBattle);
+  if (eobGroups.length === 0) return null;
+  const maxEob = eobGroups.reduce((sum, g) => sum + (g.max ?? g.buttons.reduce((a, b) => a + b, 0)), 0);
+  return {
+    type: 'additive',
+    description: 'End of the Battle VP does not count toward the 15 VP per-round limit (still capped at 45 VP total Primary).',
+    groups: eobGroups,
+    max: maxEob
+  };
 };
 
 export const getSecondaryScoringRule = (
@@ -1006,6 +1887,20 @@ export const capRoundSecondary = (rawRoundSecondary: number, edition?: Edition):
   return rules.roundSecondaryCap !== null
     ? Math.min(rules.roundSecondaryCap, rawRoundSecondary)
     : rawRoundSecondary;
+};
+
+export const getTotalPrimaryScore = (
+  rawRoundPrimaries: number[],
+  edition?: Edition,
+  endOfBattlePrimary = 0
+): number => {
+  const rules = getEditionRules(edition);
+  const roundsTotal = rawRoundPrimaries.reduce(
+    (sum, p) => sum + capRoundPrimary(Number(p) || 0, edition),
+    0
+  );
+  const eob = edition === '11th' ? Math.max(0, Number(endOfBattlePrimary) || 0) : 0;
+  return Math.min(rules.primaryCap, roundsTotal + eob);
 };
 
 export const getPlayerRoundSecondaryRaw = (p: PlayerRoundData): number => {

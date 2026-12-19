@@ -610,6 +610,9 @@ function calculateScore(data, prefix, isEleventh) {
   }
 
   if (isEleventh) {
+    var eobKey = prefix === "p1" ? "p1PrimaryEndOfBattle" : "p2PrimaryEndOfBattle";
+    var eobPts = Math.max(0, Number(data[eobKey]) || 0);
+    primary += eobPts;
     var brKey = prefix === "p1" ? "p1BattleReady" : "p2BattleReady";
     var hasBr = data[brKey] === true || isYesVal(data[brKey]);
     return Math.min(45, primary) + Math.min(45, secondary) + challenger + (hasBr ? 10 : 0);
@@ -974,6 +977,10 @@ function add11thMatchToSheet(data) {
     if (data.roundIndex !== undefined) metaObj.roundIndex = data.roundIndex;
     if (data.bracketType) metaObj.bracketType = data.bracketType;
   }
+  var p1EobSave = Math.max(0, Number(data.p1PrimaryEndOfBattle) || 0);
+  var p2EobSave = Math.max(0, Number(data.p2PrimaryEndOfBattle) || 0);
+  if (p1EobSave > 0) metaObj.p1PrimaryEndOfBattle = p1EobSave;
+  if (p2EobSave > 0) metaObj.p2PrimaryEndOfBattle = p2EobSave;
   row.push(Object.keys(metaObj).length > 0 ? JSON.stringify(metaObj) : "");
 
   sheet.appendRow(row);
@@ -1085,6 +1092,7 @@ function read11thMatches() {
       p1ForceDisposition: row[9] || undefined,
       p1SecondaryMode: row[10] || "Tactical",
       p1BattleReady: isYesVal(row[11]),
+      p1PrimaryEndOfBattle: Number(metaObj.p1PrimaryEndOfBattle) || 0,
       p1Score: row[12] !== "" && !isNaN(Number(row[12])) ? Number(row[12]) : undefined,
       player2: p2Name,
       army2: row[14] || "",
@@ -1093,6 +1101,7 @@ function read11thMatches() {
       p2ForceDisposition: row[17] || undefined,
       p2SecondaryMode: row[18] || "Tactical",
       p2BattleReady: isYesVal(row[19]),
+      p2PrimaryEndOfBattle: Number(metaObj.p2PrimaryEndOfBattle) || 0,
       p2Score: row[20] !== "" && !isNaN(Number(row[20])) ? Number(row[20]) : undefined,
       tournamentId: metaObj.tournamentId,
       bracketMatchId: metaObj.bracketMatchId,

@@ -19,9 +19,14 @@ export const MatchGraphs: React.FC<MatchGraphsProps> = ({ matchData }) => {
   let p2SecondarySum = 0;
   let p2ChallengerSum = 0;
 
+  const p1Eob = matchData.edition === '11th' ? Math.max(0, Number(matchData.p1PrimaryEndOfBattle) || 0) : 0;
+  const p2Eob = matchData.edition === '11th' ? Math.max(0, Number(matchData.p2PrimaryEndOfBattle) || 0) : 0;
+
   const data = matchData.rounds.map(r => {
     const p1RoundPrim = capRoundPrimary(r.p1.primary, matchData.edition);
     const p2RoundPrim = capRoundPrimary(r.p2.primary, matchData.edition);
+    const p1RoundEob = r.roundNumber === 5 ? p1Eob : 0;
+    const p2RoundEob = r.roundNumber === 5 ? p2Eob : 0;
     const p1RoundSec = capRoundSecondary(
       getPlayerRoundSecondaryRaw(r.p1),
       matchData.edition
@@ -31,14 +36,14 @@ export const MatchGraphs: React.FC<MatchGraphsProps> = ({ matchData }) => {
       matchData.edition
     );
 
-    const p1RoundTotal = p1RoundPrim + p1RoundSec + r.p1.challenger;
-    const p2RoundTotal = p2RoundPrim + p2RoundSec + r.p2.challenger;
+    const p1RoundTotal = p1RoundPrim + p1RoundEob + p1RoundSec + r.p1.challenger;
+    const p2RoundTotal = p2RoundPrim + p2RoundEob + p2RoundSec + r.p2.challenger;
 
-    p1PrimarySum += p1RoundPrim;
+    p1PrimarySum += p1RoundPrim + p1RoundEob;
     p1SecondarySum += p1RoundSec;
     p1ChallengerSum += r.p1.challenger;
 
-    p2PrimarySum += p2RoundPrim;
+    p2PrimarySum += p2RoundPrim + p2RoundEob;
     p2SecondarySum += p2RoundSec;
     p2ChallengerSum += r.p2.challenger;
 

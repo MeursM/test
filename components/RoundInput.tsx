@@ -3,9 +3,10 @@ import { PlayerRoundData, ArmyData, ScoringRule, Edition, PlayerRole, ForceDispo
 import {
   DETACHMENT_STRATAGEMS,
   PRIMARY_SCORING,
-  ELEVENTH_PRIMARY_RULE,
   PRIMARY_MISSION_NOTES_11TH,
   getEditionRules,
+  getPrimaryScoringRuleForRound,
+  getEndOfBattlePrimaryRule,
   getSecondaryScoringRule,
   getPlayerRoundSecondaryRaw,
   capRoundPrimary,
@@ -30,6 +31,9 @@ interface RoundInputProps {
   forceDisposition?: ForceDisposition;
   opponentDisposition?: ForceDisposition;
   onChange: (newData: PlayerRoundData) => void;
+  primaryEndOfBattle?: number;
+  primaryEobSelections?: Record<string, number[]>;
+  onPrimaryEndOfBattleChange?: (val: number, selections?: Record<string, number[]>) => void;
   isPlayer2?: boolean;
   startingCp: number;
   priorPrimary: number;
@@ -178,8 +182,60 @@ const ScoreControl: React.FC<{
     return items;
   }, [rule.type, renderGroups, activeIndices]);
 
-  const selectedTierLabel =
-    rule.optionLabels?.[value] || (value === 0 ? 'Condition not met (0 VP)' : `Score ${value} VP`);
+  const additiveSelectionsRecord = useMemo<Record<string, number[]>>(() => {
+    const record: Record<string, number[]> = {};
+    activeIndices.forEach((indices, gIdx) => {
+      if (indices.length > 0) record[String(gIdx)] = indices;
+    });
+    return record;
+  }, [activeIndices]);
+
+  const additiveRawSum = useMemo(() => {
+    if (rule.type !== 'additive') return 0;
+    let sum = 0;
+    activeIndices.forEach((indices, gIdx) => {
+      const grp = renderGroups[gIdx];
+      if (!grp) return;
+      let grpSum = 0;
+      indices.forEach(i => {
+        if (grp.buttons[i] !== undefined) grpSum += grp.buttons[i];
+      });
+      if (grp.max && grpSum > grp.max) grpSum = grp.max;
+      sum += grpSum;
+    });
+    return rule.max !== undefined ? Math.min(rule.max, sum) : sum;
+  }, [rule.type, rule.max, renderGroups, activeIndices]);
+
+  const additiveAdjustment = value - additiveRawSum;
+  const isManualTier =
+    (rule.type === 'tiered' || rule.type === 'fixed') &&
+    Array.isArray(rule.options) &&
+    !rule.options.includes(value);
+
+  const selectedTierLabel = isManualTier
+    ? `Manual adjustment (${value} VP)`
+    : rule.optionLabels?.[value] || (value === 0 ? 'Condition not met (0 VP)' : `Score ${value} VP`);
+
+  const handleManualAdjust = (delta: number) => {
+    const next = Math.min(50, Math.max(0, value + delta));
+    if (rule.type === 'additive') {
+      onChange(next, { additiveSelections: additiveSelectionsRecord });
+    } else if (rule.type === 'quick') {
+      onChange(next, next === 0 ? { picks: [] } : { picks: quickPicks });
+    } else {
+      onChange(next);
+    }
+  };
+
+  const handleClearPoints = () => {
+    if (rule.type === 'additive') {
+      onChange(0, { additiveSelections: {} });
+    } else if (rule.type === 'quick') {
+      onChange(0, { picks: [] });
+    } else {
+      onChange(0);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3 w-full">
@@ -187,13 +243,15 @@ const ScoreControl: React.FC<{
         <div className="flex flex-col gap-2.5">
           <div
             className={`rounded-xl px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs ${
-              value > 0
-                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
-                : 'bg-war-dark/60 border-white/10 text-slate-300'
+              isManualTier
+                ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                : value > 0
+                  ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
+                  : 'bg-war-dark/60 border-white/10 text-slate-300'
             }`}
           >
             <span className="truncate">
-              <strong className="font-semibold">Selected:</strong> {selectedTierLabel}
+              <strong className="font-semibold">{isManualTier ? 'Manual:' : 'Selected:'}</strong> {selectedTierLabel}
             </span>
             <span className="font-mono tabular-nums font-bold shrink-0">
               {value > 0 ? `+${value} VP` : '0 VP'}
@@ -282,12 +340,23 @@ const ScoreControl: React.FC<{
                       <X className="w-3 h-3 text-emerald-200" />
                     </button>
                   ))}
+                  {additiveAdjustment !== 0 && (
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 font-mono tabular-nums text-xs text-amber-200">
+                      {additiveAdjustment > 0 ? `+${additiveAdjustment}` : additiveAdjustment} VP manual
+                    </span>
+                  )}
                 </div>
               ) : (
                 <div className="text-xs text-slate-300 font-mono tabular-nums">
-                  Saved score: {value} VP (tap options below or Clear Points)
+                  {additiveAdjustment !== 0 ? `Manual score: ${value} VP` : `Saved score: ${value} VP`} (tap options below or Clear)
                 </div>
               )}
+            </div>
+          )}
+
+          {renderGroups.length === 0 && (
+            <div className="text-xs text-slate-400 bg-war-dark/50 border border-white/10 rounded-xl p-3.5 leading-relaxed">
+              No round-specific scoring conditions are active this round.
             </div>
           )}
 
@@ -298,9 +367,12 @@ const ScoreControl: React.FC<{
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-white">{grp.label}</span>
                     {grp.max && (
-                      <span className="text-[11px] font-mono tabular-nums text-slate-400">Max {grp.max} VP</span>
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400 shrink-0">Max {grp.max} VP</span>
                     )}
                   </div>
+                )}
+                {grp.timing && (
+                  <div className="text-[11px] text-amber-300/85 font-medium">{grp.timing}</div>
                 )}
                 {grp.description && (
                   <p className="text-xs text-slate-400 leading-relaxed">{grp.description}</p>
@@ -328,17 +400,6 @@ const ScoreControl: React.FC<{
               </div>
             </div>
           ))}
-          {value > 0 && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => onChange(0, { additiveSelections: {} })}
-                className="text-xs text-slate-400 hover:text-war-red transition-colors py-1.5 px-3"
-              >
-                Clear Points
-              </button>
-            </div>
-          )}
         </div>
       )}
 
@@ -472,50 +533,6 @@ const ScoreControl: React.FC<{
               );
             })}
           </div>
-
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={value <= 0}
-                onClick={() => {
-                  const next = Math.max(0, value - 1);
-                  onChange(next, next === 0 ? { picks: [] } : undefined);
-                }}
-                className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
-                  value <= 0
-                    ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
-                    : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
-                }`}
-              >
-                -1 VP Adjust
-              </button>
-              <button
-                type="button"
-                disabled={rule.max !== undefined && value >= rule.max}
-                onClick={() => {
-                  const next = rule.max !== undefined ? Math.min(rule.max, value + 1) : value + 1;
-                  onChange(next);
-                }}
-                className={`min-h-[42px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
-                  rule.max !== undefined && value >= rule.max
-                    ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
-                    : 'bg-war-surface border-white/10 text-slate-300 hover:bg-white/10'
-                }`}
-              >
-                +1 VP Adjust
-              </button>
-            </div>
-            {(value > 0 || quickPicks.length > 0) && (
-              <button
-                type="button"
-                onClick={() => onChange(0, { picks: [] })}
-                className="min-h-[42px] px-3 rounded-lg text-xs text-slate-400 hover:text-war-red transition-colors"
-              >
-                Clear Points
-              </button>
-            )}
-          </div>
         </div>
       )}
 
@@ -527,6 +544,45 @@ const ScoreControl: React.FC<{
           className="bg-war-surface border border-white/10 rounded-lg px-3 py-2.5 min-h-[44px] text-white font-mono tabular-nums w-full"
         />
       )}
+
+      {/* Universal Manual ±1 VP Adjustment Bar (Available in every scoring popup) */}
+      <div className="flex items-center justify-between gap-2 pt-2.5 mt-1 border-t border-white/10">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={value <= 0}
+            onClick={() => handleManualAdjust(-1)}
+            className={`min-h-[44px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border transition-colors ${
+              value <= 0
+                ? 'bg-war-surface/40 border-white/5 text-slate-600 cursor-not-allowed'
+                : 'bg-war-surface border-white/10 text-slate-200 hover:bg-white/10 active:scale-[0.98]'
+            }`}
+          >
+            -1 VP
+          </button>
+          <button
+            type="button"
+            onClick={() => handleManualAdjust(1)}
+            className="min-h-[44px] px-3.5 rounded-lg font-mono tabular-nums font-semibold text-xs border bg-war-surface border-white/10 text-slate-200 hover:bg-white/10 active:scale-[0.98] transition-colors"
+          >
+            +1 VP
+          </button>
+          {rule.max !== undefined && value > rule.max && (
+            <span className="text-[11px] font-mono text-amber-300">
+              Over {rule.max} VP card cap
+            </span>
+          )}
+        </div>
+        {(value > 0 || quickPicks.length > 0 || additiveSummaryItems.length > 0) && (
+          <button
+            type="button"
+            onClick={handleClearPoints}
+            className="min-h-[44px] px-3 rounded-lg text-xs text-slate-400 hover:text-war-red transition-colors"
+          >
+            Clear
+          </button>
+        )}
+      </div>
     </div>
   );
 };
@@ -544,6 +600,9 @@ export const RoundInput: React.FC<RoundInputProps> = ({
   forceDisposition,
   opponentDisposition,
   onChange,
+  primaryEndOfBattle = 0,
+  primaryEobSelections,
+  onPrimaryEndOfBattleChange,
   isPlayer2,
   startingCp,
   priorPrimary,
@@ -641,12 +700,15 @@ export const RoundInput: React.FC<RoundInputProps> = ({
 
   const primaryRule =
     edition === '11th'
-      ? ELEVENTH_PRIMARY_RULE
+      ? getPrimaryScoringRuleForRound(edition, primaryMission, roundNumber)
       : PRIMARY_SCORING[primaryMission] || PRIMARY_SCORING['default'];
+
+  const eobPrimaryRule =
+    edition === '11th' ? getEndOfBattlePrimaryRule(edition, primaryMission) : null;
 
   const primaryNote =
     edition === '11th' && primaryMission
-      ? PRIMARY_MISSION_NOTES_11TH[primaryMission] || ''
+      ? PRIMARY_MISSION_NOTES_11TH[primaryMission] || primaryRule.description || ''
       : primaryRule.description || '';
 
   const getSecondaryRule = (name: string): ScoringRule => {
@@ -704,8 +766,9 @@ export const RoundInput: React.FC<RoundInputProps> = ({
 
   const currentCp = startingCp + roundCpEarned - playerData.cpUsed;
 
+  const eobPts = edition === '11th' && eobPrimaryRule ? Math.max(0, Number(primaryEndOfBattle) || 0) : 0;
   const cappedRoundPrim = capRoundPrimary(playerData.primary, edition);
-  const totalPrimary = priorPrimary + cappedRoundPrim;
+  const totalPrimary = priorPrimary + cappedRoundPrim + eobPts;
   const cappedPrimary = Math.min(rules.primaryCap, totalPrimary);
 
   const rawRoundSecondary = getPlayerRoundSecondaryRaw(playerData);
@@ -904,20 +967,31 @@ export const RoundInput: React.FC<RoundInputProps> = ({
               playerData.primaryPicks &&
               playerData.primaryPicks.length > 0
                 ? `Pressed: ${playerData.primaryPicks.map(p => `+${p}`).join(', ')} · Tap to edit`
-                : edition === '11th' && forceDisposition && opponentDisposition
-                  ? `${forceDisposition} vs ${opponentDisposition} · Tap to score`
-                  : 'Tap to score & view rules'}
+                : primaryRule.type === 'additive' &&
+                    playerData.primaryAdditiveSelections &&
+                    Object.values(playerData.primaryAdditiveSelections).some(arr => arr.length > 0)
+                  ? `${Object.values(playerData.primaryAdditiveSelections).reduce((sum, arr) => sum + arr.length, 0)} condition(s) scored${roundNumber === 5 && eobPrimaryRule ? ' · EoB ready' : ''} · Tap to edit`
+                  : roundNumber === 5 && eobPrimaryRule
+                    ? 'Tap to score round & End of Battle VP'
+                    : edition === '11th' && forceDisposition && opponentDisposition
+                      ? `${forceDisposition} vs ${opponentDisposition} · Tap to score`
+                      : 'Tap to score & view rules'}
             </div>
           </div>
           <span className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums text-sm font-bold">
-            <span className={playerData.primary > 0 ? 'text-emerald-400' : 'text-slate-300'}>
-              {playerData.primary}
-              {rules.roundPrimaryCap ? (
-                <span className="text-slate-500 font-normal">/{rules.roundPrimaryCap}</span>
-              ) : primaryRule.max ? (
-                <span className="text-slate-500 font-normal">/{primaryRule.max}</span>
-              ) : null}{' '}
-              VP
+            <span className="flex flex-col items-end leading-tight">
+              <span className={playerData.primary > 0 ? 'text-emerald-400' : 'text-slate-300'}>
+                {playerData.primary}
+                {rules.roundPrimaryCap ? (
+                  <span className="text-slate-500 font-normal">/{rules.roundPrimaryCap}</span>
+                ) : primaryRule.max ? (
+                  <span className="text-slate-500 font-normal">/{primaryRule.max}</span>
+                ) : null}{' '}
+                VP
+              </span>
+              {roundNumber === 5 && eobPrimaryRule && eobPts > 0 && (
+                <span className="text-[10px] font-semibold text-amber-300">+{eobPts} EoB</span>
+              )}
             </span>
             <ChevronRight className="w-4 h-4 text-slate-400" />
           </span>
@@ -1344,11 +1418,39 @@ export const RoundInput: React.FC<RoundInputProps> = ({
                   })
                 }
               />
+
+              {roundNumber === 5 && eobPrimaryRule && onPrimaryEndOfBattleChange && (
+                <div className="pt-4 mt-2 border-t border-white/10 space-y-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div>
+                      <h4 className="font-display text-sm font-bold uppercase tracking-wide text-amber-300">
+                        End of the Battle Primary
+                      </h4>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Exempt from 15 VP round cap · Counts toward 45 VP total Primary
+                      </p>
+                    </div>
+                    <span className="font-mono tabular-nums text-sm font-bold text-amber-300 shrink-0">
+                      {eobPts}
+                      {eobPrimaryRule.max ? `/${eobPrimaryRule.max}` : ''} VP
+                    </span>
+                  </div>
+                  <ScoreControl
+                    value={eobPts}
+                    rule={eobPrimaryRule}
+                    additiveSelections={primaryEobSelections}
+                    onChange={(val, meta) =>
+                      onPrimaryEndOfBattleChange(val, meta?.additiveSelections)
+                    }
+                  />
+                </div>
+              )}
             </div>
 
             <div className="px-4 py-3 border-t border-white/10 bg-war-dark/60 flex items-center justify-between gap-3">
               <span className="text-xs font-mono tabular-nums text-slate-400">
                 Match Total: <strong className="text-white">{cappedPrimary}</strong>/{rules.primaryCap} VP
+                {eobPts > 0 ? <span className="text-amber-300"> (incl. +{eobPts} EoB)</span> : null}
               </span>
               <button
                 type="button"
