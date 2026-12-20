@@ -18,9 +18,10 @@ import { EditionSwitch } from '../components/ui/EditionSwitch';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
 import { PhotoSlot } from '../components/PhotoSlot';
+import { ARTerrainOverlay } from '../components/ARTerrainOverlay';
 import { getPhotosForMatch, saveMatchPhoto } from '../services/photoStorage';
 import { FullscreenButton } from '../components/ui/FullscreenButton';
-import { Settings, Expand, X } from 'lucide-react';
+import { Settings, Expand, X, Camera } from 'lucide-react';
 
 const getHistoricalRoundSecondaryRaw = (d: any): number => {
   if (!d) return 0;
@@ -317,15 +318,16 @@ export const History: React.FC = () => {
     }>({ id: match.photoKey || String(match.id) });
 
     const [zoomedLayout, setZoomedLayout] = useState<{ label: string; imageUrl: string } | null>(null);
+    const [arLayout, setArLayout] = useState<{ label: string; imageUrl: string } | null>(null);
 
     useEffect(() => {
-      if (!zoomedLayout) return;
+      if (!zoomedLayout || arLayout) return;
       const handleKey = (e: KeyboardEvent) => {
         if (e.key === 'Escape') setZoomedLayout(null);
       };
       window.addEventListener('keydown', handleKey);
       return () => window.removeEventListener('keydown', handleKey);
-    }, [zoomedLayout]);
+    }, [zoomedLayout, arLayout]);
 
     useEffect(() => {
       let active = true;
@@ -661,21 +663,31 @@ export const History: React.FC = () => {
                      )}
                    </div>
                    {layoutImageUrl ? (
-                     <button
-                       type="button"
-                       onClick={() => setZoomedLayout({ label: layoutLabel, imageUrl: layoutImageUrl })}
-                       className="relative w-full max-w-sm rounded-xl border border-white/10 overflow-hidden bg-white block group"
-                     >
-                       <img
-                         src={layoutImageUrl}
-                         alt={layoutLabel}
-                         className="w-full max-h-80 object-contain"
-                       />
-                       <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/75 text-[11px] font-medium text-white inline-flex items-center gap-1 backdrop-blur-sm">
-                         <Expand className="w-3 h-3" />
-                         Zoom
-                       </span>
-                     </button>
+                     <div className="w-full max-w-sm space-y-2">
+                       <button
+                         type="button"
+                         onClick={() => setZoomedLayout({ label: layoutLabel, imageUrl: layoutImageUrl })}
+                         className="relative w-full rounded-xl border border-white/10 overflow-hidden bg-white block group"
+                       >
+                         <img
+                           src={layoutImageUrl}
+                           alt={layoutLabel}
+                           className="w-full max-h-80 object-contain"
+                         />
+                         <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/75 text-[11px] font-medium text-white inline-flex items-center gap-1 backdrop-blur-sm">
+                           <Expand className="w-3 h-3" />
+                           Zoom
+                         </span>
+                       </button>
+                       <button
+                         type="button"
+                         onClick={() => setArLayout({ label: layoutLabel, imageUrl: layoutImageUrl })}
+                         className="min-h-[40px] w-full rounded-xl bg-war-red hover:bg-red-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                       >
+                         <Camera className="w-4 h-4 shrink-0" />
+                         <span>Open AR Table Alignment</span>
+                       </button>
+                     </div>
                    ) : (
                      <div className="text-xs text-slate-300 bg-war-surface border border-white/10 rounded-lg px-3.5 py-2.5 inline-block">
                        {layoutLabel}
@@ -722,14 +734,28 @@ export const History: React.FC = () => {
                <span className="font-display text-lg font-bold text-white tracking-wide">
                  {zoomedLayout.label}
                </span>
-               <button
-                 type="button"
-                 onClick={() => setZoomedLayout(null)}
-                 aria-label="Close layout preview"
-                 className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
-               >
-                 <X className="w-5 h-5" />
-               </button>
+               <div className="flex items-center gap-2 shrink-0">
+                 <button
+                   type="button"
+                   onClick={() => {
+                     const target = zoomedLayout;
+                     setZoomedLayout(null);
+                     setArLayout(target);
+                   }}
+                   className="min-h-[40px] px-3 rounded-lg bg-war-red hover:bg-red-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                 >
+                   <Camera className="w-4 h-4 shrink-0" />
+                   <span>AR Align</span>
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => setZoomedLayout(null)}
+                   aria-label="Close layout preview"
+                   className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                 >
+                   <X className="w-5 h-5" />
+                 </button>
+               </div>
              </div>
              <img
                src={zoomedLayout.imageUrl}
@@ -738,6 +764,19 @@ export const History: React.FC = () => {
                className="max-h-[82vh] max-w-full rounded-xl bg-white border border-white/15 object-contain shadow-2xl"
              />
            </div>
+         )}
+         {arLayout && (
+           <ARTerrainOverlay
+             isOpen
+             label={arLayout.label}
+             imageUrl={arLayout.imageUrl}
+             subtitle={
+               match.p1ForceDisposition && match.p2ForceDisposition
+                 ? `${match.p1ForceDisposition} vs ${match.p2ForceDisposition}`
+                 : undefined
+             }
+             onClose={() => setArLayout(null)}
+           />
          )}
       </div>
     );

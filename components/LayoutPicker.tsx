@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Check, Expand, Map as MapIcon, X } from 'lucide-react';
+import { Camera, Check, Expand, Map as MapIcon, X } from 'lucide-react';
 import { Edition, ForceDisposition } from '../types';
 import { LAYOUTS_10TH, getLayoutOptions11th } from '../constants';
+import { ARTerrainOverlay } from './ARTerrainOverlay';
 
 interface LayoutPickerProps {
   edition: Edition;
@@ -19,15 +20,16 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({
   onChange
 }) => {
   const [zoomed, setZoomed] = useState<{ label: string; imageUrl: string } | null>(null);
+  const [arTarget, setArTarget] = useState<{ label: string; imageUrl: string } | null>(null);
 
   useEffect(() => {
-    if (!zoomed) return;
+    if (!zoomed || arTarget) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setZoomed(null);
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [zoomed]);
+  }, [zoomed, arTarget]);
 
   const options11th =
     edition === '11th'
@@ -94,24 +96,36 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({
                       </span>
                     )}
                   </button>
-                  <div className="flex items-center justify-between gap-1 px-2 py-1.5 border-t border-white/10">
+                  <div className="border-t border-white/10 p-1.5 space-y-1">
                     <button
                       type="button"
                       onClick={() => onChange(isSelected ? '' : opt.id)}
-                      className={`text-xs font-semibold truncate flex-1 text-left min-h-[28px] ${
+                      className={`text-xs font-semibold w-full text-center leading-tight min-h-[22px] ${
                         isSelected ? 'text-white' : 'text-slate-300'
                       }`}
                     >
                       {opt.label}
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Zoom ${opt.label}`}
-                      onClick={() => setZoomed({ label: opt.label, imageUrl: opt.imageUrl })}
-                      className="w-7 h-7 rounded-md flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-                    >
-                      <Expand className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Open AR alignment for ${opt.label}`}
+                        onClick={() => setArTarget({ label: opt.label, imageUrl: opt.imageUrl })}
+                        className="min-h-[32px] rounded-md bg-white/5 hover:bg-war-red/20 border border-white/10 text-[11px] font-medium text-slate-200 hover:text-white flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Camera className="w-3 h-3 shrink-0" />
+                        <span>AR</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Zoom ${opt.label}`}
+                        onClick={() => setZoomed({ label: opt.label, imageUrl: opt.imageUrl })}
+                        className="min-h-[32px] rounded-md bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 hover:text-white flex items-center justify-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Expand className="w-3 h-3 shrink-0" />
+                        <span className="hidden sm:inline">Zoom</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -159,14 +173,28 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({
                 </div>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setZoomed(null)}
-              aria-label="Close layout preview"
-              className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = zoomed;
+                  setZoomed(null);
+                  setArTarget(target);
+                }}
+                className="min-h-[40px] px-3 rounded-lg bg-war-red hover:bg-red-600 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>AR Align</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomed(null)}
+                aria-label="Close layout preview"
+                className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
           <img
             src={zoomed.imageUrl}
@@ -175,6 +203,20 @@ export const LayoutPicker: React.FC<LayoutPickerProps> = ({
             className="max-h-[82vh] max-w-full rounded-xl bg-white border border-white/15 object-contain shadow-2xl"
           />
         </div>
+      )}
+
+      {arTarget && (
+        <ARTerrainOverlay
+          isOpen
+          label={arTarget.label}
+          imageUrl={arTarget.imageUrl}
+          subtitle={
+            p1ForceDisposition && p2ForceDisposition
+              ? `${p1ForceDisposition} vs ${p2ForceDisposition}`
+              : undefined
+          }
+          onClose={() => setArTarget(null)}
+        />
       )}
     </div>
   );
