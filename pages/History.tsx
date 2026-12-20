@@ -8,7 +8,9 @@ import {
   capRoundPrimary,
   capRoundSecondary,
   getTotalPrimaryScore,
-  getPrimaryMissionForDisposition
+  getPrimaryMissionForDisposition,
+  getLayoutImagePath,
+  formatLayoutLabel
 } from '../constants';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
@@ -18,7 +20,7 @@ import { SheetSettingsModal } from '../components/SheetSettingsModal';
 import { PhotoSlot } from '../components/PhotoSlot';
 import { getPhotosForMatch, saveMatchPhoto } from '../services/photoStorage';
 import { FullscreenButton } from '../components/ui/FullscreenButton';
-import { Settings } from 'lucide-react';
+import { Settings, Expand, X } from 'lucide-react';
 
 const getHistoricalRoundSecondaryRaw = (d: any): number => {
   if (!d) return 0;
@@ -314,6 +316,17 @@ export const History: React.FC = () => {
       endPhoto?: string;
     }>({ id: match.photoKey || String(match.id) });
 
+    const [zoomedLayout, setZoomedLayout] = useState<{ label: string; imageUrl: string } | null>(null);
+
+    useEffect(() => {
+      if (!zoomedLayout) return;
+      const handleKey = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') setZoomedLayout(null);
+      };
+      window.addEventListener('keydown', handleKey);
+      return () => window.removeEventListener('keydown', handleKey);
+    }, [zoomedLayout]);
+
     useEffect(() => {
       let active = true;
       getPhotosForMatch(match).then(rec => {
@@ -599,6 +612,14 @@ export const History: React.FC = () => {
        );
     };
 
+    const layoutLabel = formatLayoutLabel(match.edition, match.terrainLayout);
+    const layoutImageUrl = getLayoutImagePath(
+      match.edition,
+      match.terrainLayout,
+      match.p1ForceDisposition,
+      match.p2ForceDisposition
+    );
+
     return (
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm">
          <div className="bg-war-panel w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-xl border border-white/10 shadow-2xl flex flex-col">
@@ -606,6 +627,7 @@ export const History: React.FC = () => {
                <div>
                   <div className="text-xs text-slate-400 font-mono tabular-nums">
                     {new Date(match.date).toLocaleDateString()} · {match.edition || '10th'} Edition · {match.points} pts
+                    {layoutLabel ? ` · ${layoutLabel}` : ''}
                   </div>
                   <div className="text-lg font-display tracking-wide text-white font-bold uppercase">Match Scorecard</div>
                </div>
@@ -625,6 +647,42 @@ export const History: React.FC = () => {
                </div>
                {renderPlayerSection(match.player1, match.army1, match.detachment1, 'p1', p1Cp)}
                {renderPlayerSection(match.player2, match.army2, match.detachment2, 'p2', p2Cp)}
+
+               {layoutLabel && (
+                 <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
+                   <div>
+                     <h3 className="font-display text-base font-bold text-white tracking-wide uppercase">
+                       Terrain Layout · {layoutLabel}
+                     </h3>
+                     {match.p1ForceDisposition && match.p2ForceDisposition && (
+                       <p className="text-[11px] text-slate-400">
+                         {match.p1ForceDisposition} vs {match.p2ForceDisposition}
+                       </p>
+                     )}
+                   </div>
+                   {layoutImageUrl ? (
+                     <button
+                       type="button"
+                       onClick={() => setZoomedLayout({ label: layoutLabel, imageUrl: layoutImageUrl })}
+                       className="relative w-full max-w-sm rounded-xl border border-white/10 overflow-hidden bg-white block group"
+                     >
+                       <img
+                         src={layoutImageUrl}
+                         alt={layoutLabel}
+                         className="w-full max-h-80 object-contain"
+                       />
+                       <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/75 text-[11px] font-medium text-white inline-flex items-center gap-1 backdrop-blur-sm">
+                         <Expand className="w-3 h-3" />
+                         Zoom
+                       </span>
+                     </button>
+                   ) : (
+                     <div className="text-xs text-slate-300 bg-war-surface border border-white/10 rounded-lg px-3.5 py-2.5 inline-block">
+                       {layoutLabel}
+                     </div>
+                   )}
+                 </div>
+               )}
 
                <div className="mt-6 pt-5 border-t border-white/10 space-y-3">
                  <div>
@@ -652,6 +710,35 @@ export const History: React.FC = () => {
                </div>
             </div>
          </div>
+         {zoomedLayout && (
+           <div
+             className="fixed inset-0 z-[70] bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+             onClick={() => setZoomedLayout(null)}
+           >
+             <div
+               className="w-full max-w-3xl flex items-center justify-between gap-3 mb-3"
+               onClick={e => e.stopPropagation()}
+             >
+               <span className="font-display text-lg font-bold text-white tracking-wide">
+                 {zoomedLayout.label}
+               </span>
+               <button
+                 type="button"
+                 onClick={() => setZoomedLayout(null)}
+                 aria-label="Close layout preview"
+                 className="w-10 h-10 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+               >
+                 <X className="w-5 h-5" />
+               </button>
+             </div>
+             <img
+               src={zoomedLayout.imageUrl}
+               alt={zoomedLayout.label}
+               onClick={e => e.stopPropagation()}
+               className="max-h-[82vh] max-w-full rounded-xl bg-white border border-white/15 object-contain shadow-2xl"
+             />
+           </div>
+         )}
       </div>
     );
   };

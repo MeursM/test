@@ -981,6 +981,8 @@ function add11thMatchToSheet(data) {
   var p2EobSave = Math.max(0, Number(data.p2PrimaryEndOfBattle) || 0);
   if (p1EobSave > 0) metaObj.p1PrimaryEndOfBattle = p1EobSave;
   if (p2EobSave > 0) metaObj.p2PrimaryEndOfBattle = p2EobSave;
+  if (data.terrainLayout) metaObj.terrainLayout = String(data.terrainLayout);
+  if (data.photoKey) metaObj.photoKey = String(data.photoKey);
   row.push(Object.keys(metaObj).length > 0 ? JSON.stringify(metaObj) : "");
 
   sheet.appendRow(row);
@@ -1107,6 +1109,8 @@ function read11thMatches() {
       bracketMatchId: metaObj.bracketMatchId,
       roundIndex: metaObj.roundIndex,
       bracketType: metaObj.bracketType,
+      terrainLayout: metaObj.terrainLayout || undefined,
+      photoKey: metaObj.photoKey || undefined,
       rawRounds: rawRounds
     });
   }

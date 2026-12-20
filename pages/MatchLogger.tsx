@@ -40,6 +40,7 @@ import { RoundInput } from '../components/RoundInput';
 import { MatchGraphs } from '../components/MatchGraphs';
 import { SheetSettingsModal } from '../components/SheetSettingsModal';
 import { PhotoSlot } from '../components/PhotoSlot';
+import { LayoutPicker } from '../components/LayoutPicker';
 import {
   getDraftPhotos,
   saveDraftPhoto,
@@ -70,6 +71,7 @@ const buildInitialState = (edition?: Edition): MatchState => ({
   p2PrimaryEndOfBattle: 0,
   p1PrimaryEobSelections: {},
   p2PrimaryEobSelections: {},
+  terrainLayout: '',
   gameMode: 'Tournament',
   rounds: Array(5).fill(null).map((_, i) => ({
     roundNumber: i + 1,
@@ -250,6 +252,7 @@ export const MatchLogger: React.FC = () => {
         p2PrimaryEndOfBattle: Number(m.p2PrimaryEndOfBattle) || 0,
         p1PrimaryEobSelections: {},
         p2PrimaryEobSelections: {},
+        terrainLayout: m.terrainLayout || '',
         points: m.points || 2000,
         primaryMission: m.mission || '',
         gameMode: m.gameMode || 'Tournament',
@@ -419,6 +422,7 @@ export const MatchLogger: React.FC = () => {
         ...prev,
         edition: nextEdition,
         primaryMission: nextPrimaryMission,
+        terrainLayout: '',
         ...(nextEdition === '10th'
           ? {
               p1PrimaryEndOfBattle: 0,
@@ -1327,6 +1331,14 @@ export const MatchLogger: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            <LayoutPicker
+              edition={matchData.edition}
+              value={matchData.terrainLayout || ''}
+              p1ForceDisposition={matchData.p1ForceDisposition}
+              p2ForceDisposition={matchData.p2ForceDisposition}
+              onChange={layout => updateSetup('terrainLayout', layout)}
+            />
 
             <PhotoSlot
               label="Start of Game Photo"

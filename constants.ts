@@ -2467,3 +2467,157 @@ export const parseDetachments = (raw?: string): string[] => {
 export const formatDetachments = (list: string[]): string => {
   return Array.from(new Set(list.map(s => s.trim()).filter(Boolean))).join(', ');
 };
+
+export const LAYOUTS_10TH = [
+  'Layout 1',
+  'Layout 2',
+  'Layout 3',
+  'Layout 4',
+  'Layout 5',
+  'Layout 6',
+  'Layout 7',
+  'Layout 8'
+];
+
+// Official Chapter Approved 2026-27 (11th Edition) Terrain Layouts bundled in public/layouts/11th/
+// Uses relative './' paths so assets work both locally and on GitHub Pages subdirectories.
+export const LAYOUTS_11TH_MAP: Record<string, Record<'A' | 'B' | 'C', string>> = {
+  'Disruption|Disruption': {
+    A: './layouts/11th/01_Disruption_vs_Disruption_Layout_A.webp',
+    B: './layouts/11th/02_Disruption_vs_Disruption_Layout_B.webp',
+    C: './layouts/11th/03_Disruption_vs_Disruption_Layout_C.webp'
+  },
+  'Disruption|PriorityAssets': {
+    A: './layouts/11th/04_Disruption_vs_Priority_Assets_Layout_A.webp',
+    B: './layouts/11th/05_Disruption_vs_Priority_Assets_Layout_B.webp',
+    C: './layouts/11th/06_Disruption_vs_Priority_Assets_Layout_C.webp'
+  },
+  'Disruption|PurgeTheFoe': {
+    A: './layouts/11th/13_Purge_the_Foe_vs_Disruption_Layout_A.webp',
+    B: './layouts/11th/14_Purge_the_Foe_vs_Disruption_Layout_B.webp',
+    C: './layouts/11th/15_Purge_the_Foe_vs_Disruption_Layout_C.webp'
+  },
+  'Disruption|Reconnaissance': {
+    A: './layouts/11th/07_Disruption_vs_Reconnaissance_Layout_A.webp',
+    B: './layouts/11th/08_Disruption_vs_Reconnaissance_Layout_B.webp',
+    C: './layouts/11th/09_Disruption_vs_Reconnaissance_Layout_C.webp'
+  },
+  'Disruption|TakeAndHold': {
+    A: './layouts/11th/31_Take_and_Hold_vs_Disruption_Layout_A.webp',
+    B: './layouts/11th/32_Take_and_Hold_vs_Disruption_Layout_B.webp',
+    C: './layouts/11th/33_Take_and_Hold_vs_Disruption_Layout_C.webp'
+  },
+  'PriorityAssets|PriorityAssets': {
+    A: './layouts/11th/10_Priority_Assets_vs_Priority_Assets_Layout_A.webp',
+    B: './layouts/11th/11_Priority_Assets_vs_Priority_Assets_Layout_B.webp',
+    C: './layouts/11th/12_Priority_Assets_vs_Priority_Assets_Layout_C.webp'
+  },
+  'PriorityAssets|PurgeTheFoe': {
+    A: './layouts/11th/16_Purge_the_Foe_vs_Priority_Assets_Layout_A.webp',
+    B: './layouts/11th/17_Purge_the_Foe_vs_Priority_Assets_Layout_B.webp',
+    C: './layouts/11th/18_Purge_the_Foe_vs_Priority_Assets_Layout_C.webp'
+  },
+  'PriorityAssets|Reconnaissance': {
+    A: './layouts/11th/25_Reconnaissance_vs_Priority_Assets_Layout_A.webp',
+    B: './layouts/11th/26_Reconnaissance_vs_Priority_Assets_Layout_B.webp',
+    C: './layouts/11th/27_Reconnaissance_vs_Priority_Assets_Layout_C.webp'
+  },
+  'PriorityAssets|TakeAndHold': {
+    A: './layouts/11th/34_Take_and_Hold_vs_Priority_Assets_Layout_A.webp',
+    B: './layouts/11th/35_Take_and_Hold_vs_Priority_Assets_Layout_B.webp',
+    C: './layouts/11th/36_Take_and_Hold_vs_Priority_Assets_Layout_C.webp'
+  },
+  'PurgeTheFoe|PurgeTheFoe': {
+    A: './layouts/11th/19_Purge_the_Foe_vs_Purge_the_Foe_Layout_A.webp',
+    B: './layouts/11th/20_Purge_the_Foe_vs_Purge_the_Foe_Layout_B.webp',
+    C: './layouts/11th/21_Purge_the_Foe_vs_Purge_the_Foe_Layout_C.webp'
+  },
+  'PurgeTheFoe|Reconnaissance': {
+    A: './layouts/11th/22_Purge_the_Foe_vs_Reconnaissance_Layout_A.webp',
+    B: './layouts/11th/23_Purge_the_Foe_vs_Reconnaissance_Layout_B.webp',
+    C: './layouts/11th/24_Purge_the_Foe_vs_Reconnaissance_Layout_C.webp'
+  },
+  'PurgeTheFoe|TakeAndHold': {
+    A: './layouts/11th/37_Take_and_Hold_vs_Purge_the_Foe_Layout_A.webp',
+    B: './layouts/11th/38_Take_and_Hold_vs_Purge_the_Foe_Layout_B.webp',
+    C: './layouts/11th/39_Take_and_Hold_vs_Purge_the_Foe_Layout_C.webp'
+  },
+  'Reconnaissance|Reconnaissance': {
+    A: './layouts/11th/28_Reconnaissance_vs_Reconnaissance_Layout_A.webp',
+    B: './layouts/11th/29_Reconnaissance_vs_Reconnaissance_Layout_B.webp',
+    C: './layouts/11th/30_Reconnaissance_vs_Reconnaissance_Layout_C.webp'
+  },
+  'Reconnaissance|TakeAndHold': {
+    A: './layouts/11th/40_Take_and_Hold_vs_Reconnaissance_Layout_A.webp',
+    B: './layouts/11th/41_Take_and_Hold_vs_Reconnaissance_Layout_B.webp',
+    C: './layouts/11th/42_Take_and_Hold_vs_Reconnaissance_Layout_C.webp'
+  },
+  'TakeAndHold|TakeAndHold': {
+    A: './layouts/11th/43_Take_and_Hold_vs_Take_and_Hold_Layout_A.webp',
+    B: './layouts/11th/44_Take_and_Hold_vs_Take_and_Hold_Layout_B.webp',
+    C: './layouts/11th/45_Take_and_Hold_vs_Take_and_Hold_Layout_C.webp'
+  }
+};
+
+const normalizeDispositionKey = (fd?: ForceDisposition): string =>
+  (fd || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join('');
+
+export const getDispositionPairKey = (
+  fd1?: ForceDisposition,
+  fd2?: ForceDisposition
+): string => {
+  if (!fd1 || !fd2) return '';
+  return [normalizeDispositionKey(fd1), normalizeDispositionKey(fd2)].sort().join('|');
+};
+
+export const getLayoutOptions11th = (
+  fd1?: ForceDisposition,
+  fd2?: ForceDisposition
+): { id: 'A' | 'B' | 'C'; label: string; imageUrl: string }[] => {
+  const key = getDispositionPairKey(fd1, fd2);
+  const pack = LAYOUTS_11TH_MAP[key];
+  if (!pack) return [];
+  return (['A', 'B', 'C'] as const).map(letter => ({
+    id: letter,
+    label: `Layout ${letter}`,
+    imageUrl: pack[letter]
+  }));
+};
+
+export const getLayoutImagePath = (
+  edition: Edition | undefined,
+  terrainLayout?: string,
+  fd1?: ForceDisposition,
+  fd2?: ForceDisposition
+): string | null => {
+  if (!terrainLayout) return null;
+  if (edition === '11th') {
+    const clean = terrainLayout.trim().replace(/^Layout\s+/i, '').toUpperCase();
+    const key = getDispositionPairKey(fd1, fd2);
+    const pack = LAYOUTS_11TH_MAP[key];
+    if (pack && (clean === 'A' || clean === 'B' || clean === 'C')) {
+      return pack[clean];
+    }
+    // Allow direct filename or path fallback if saved explicitly
+    if (terrainLayout.includes('.webp') || terrainLayout.includes('.png')) {
+      return terrainLayout.startsWith('./') || terrainLayout.startsWith('http')
+        ? terrainLayout
+        : `./layouts/11th/${terrainLayout}`;
+    }
+  }
+  return null;
+};
+
+export const formatLayoutLabel = (edition: Edition | undefined, terrainLayout?: string): string => {
+  if (!terrainLayout) return '';
+  const trimmed = terrainLayout.trim();
+  if (edition === '11th') {
+    const clean = trimmed.replace(/^Layout\s+/i, '').toUpperCase();
+    if (clean === 'A' || clean === 'B' || clean === 'C') return `Layout ${clean}`;
+  }
+  return trimmed;
+};

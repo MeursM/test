@@ -80,6 +80,7 @@ export interface MatchSetup {
   p1PrimaryEobSelections?: Record<string, number[]>;
   p2PrimaryEobSelections?: Record<string, number[]>;
   photoKey?: string;
+  terrainLayout?: string;
   gameMode: GameMode;
   // Tournament Metadata
   tournamentId?: string;
@@ -153,6 +154,7 @@ export interface HistoricalMatch {
   p1PrimaryEndOfBattle?: number;
   p2PrimaryEndOfBattle?: number;
   photoKey?: string;
+  terrainLayout?: string;
   mission: string;
   p1Score: number;
   p2Score: number;

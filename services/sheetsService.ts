@@ -105,6 +105,7 @@ const transformMatchToFlatData = (matchState: MatchState) => {
   if (matchState.p2BattleReady) tags.push(`BR2:1`);
   if (matchState.p1SecondaryMode) tags.push(`P1SM:${matchState.p1SecondaryMode}`);
   if (matchState.p2SecondaryMode) tags.push(`P2SM:${matchState.p2SecondaryMode}`);
+  if (matchState.terrainLayout) tags.push(`LYT:${matchState.terrainLayout}`);
   const missionField = `${combinedMission} [${tags.join('|')}]`.trim();
 
   const flatData: any = {
@@ -130,6 +131,7 @@ const transformMatchToFlatData = (matchState: MatchState) => {
     p1PrimaryEndOfBattle: Number(matchState.p1PrimaryEndOfBattle) || 0,
     p2PrimaryEndOfBattle: Number(matchState.p2PrimaryEndOfBattle) || 0,
     ...(matchState.photoKey ? { photoKey: matchState.photoKey } : {}),
+    ...(matchState.terrainLayout ? { terrainLayout: matchState.terrainLayout } : {}),
     tournamentId: matchState.tournamentId,
     bracketMatchId: matchState.bracketMatchId,
     roundIndex: matchState.roundIndex,
@@ -317,6 +319,7 @@ const makeHistoricalMatch = (matchState: MatchState): HistoricalMatch => {
     p1PrimaryEndOfBattle,
     p2PrimaryEndOfBattle,
     ...(matchState.photoKey ? { photoKey: matchState.photoKey } : {}),
+    ...(matchState.terrainLayout ? { terrainLayout: matchState.terrainLayout } : {}),
     mission: combinedMission,
     p1Score,
     p2Score,
@@ -444,6 +447,7 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         String(m.p2BattleReady ?? '').trim().toUpperCase() === 'TRUE';
       let p1SecondaryMode: SecondaryMode = m.p1SecondaryMode === 'Fixed' ? 'Fixed' : 'Tactical';
       let p2SecondaryMode: SecondaryMode = m.p2SecondaryMode === 'Fixed' ? 'Fixed' : 'Tactical';
+      let terrainLayout: string | undefined = m.terrainLayout ? String(m.terrainLayout).trim() : undefined;
       let cleanMission = String(m.mission ?? '');
 
       const metaMatch = cleanMission.match(/\[(.*?)\]/);
@@ -480,6 +484,7 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
           if (part === 'BR2:1') p2BattleReady = true;
           if (part === 'P1SM:Fixed' || part === 'P1SM:Tactical') p1SecondaryMode = part.replace('P1SM:', '') as SecondaryMode;
           if (part === 'P2SM:Fixed' || part === 'P2SM:Tactical') p2SecondaryMode = part.replace('P2SM:', '') as SecondaryMode;
+          if (part.startsWith('LYT:')) terrainLayout = part.replace('LYT:', '').trim() || undefined;
         });
         cleanMission = cleanMission.replace(/\[.*?\]/g, '').trim();
       }
@@ -600,6 +605,7 @@ export const getMatchHistory = async (): Promise<HistoricalMatch[] | null> => {
         p1PrimaryEndOfBattle,
         p2PrimaryEndOfBattle,
         ...(m.photoKey ? { photoKey: String(m.photoKey) } : {}),
+        ...(terrainLayout ? { terrainLayout } : {}),
         p1Score: resolvedP1Score,
         p2Score: resolvedP2Score,
         rawRounds: normalizedRawRounds,
