@@ -12,7 +12,8 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  AlertTriangle
+  AlertTriangle,
+  Camera
 } from 'lucide-react';
 import {
   BATTLEFIELD_WIDTH_M,
@@ -102,6 +103,7 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [showNudge, setShowNudge] = useState<boolean>(false);
   const [yawDeg, setYawDeg] = useState<number>(0);
+  const [scanHint, setScanHint] = useState<boolean>(false);
 
   // Refs for live XR frame loop (avoid tearing down WebXR session on UI updates)
   const opacityRef = useRef<number>(opacity);
@@ -135,8 +137,26 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
     isLockedRef.current = isLocked;
   }, [isLocked]);
 
+  useEffect(() => {
+    if (xrState !== 'scanning' || surfaceFound) {
+      setScanHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setScanHint(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [xrState, surfaceFound]);
+
+  useEffect(() => {
+    const active = xrState === 'scanning' || xrState === 'placed';
+    document.documentElement.classList.toggle('xr-ar-active', active);
+    return () => {
+      document.documentElement.classList.remove('xr-ar-active');
+    };
+  }, [xrState]);
+
   const cleanupXR = useCallback(() => {
     disposedRef.current = true;
+    document.documentElement.classList.remove('xr-ar-active');
     try {
       hitTestSourceRef.current?.cancel();
     } catch {
@@ -297,22 +317,12 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
     setErrorMsg('');
 
     try {
-      const supported = await navigator.xr.isSessionSupported('immersive-ar');
-      if (!supported) {
-        setXrState('error');
-        setErrorMsg(
-          'This device or browser does not support World-Lock AR (available on ARCore-compatible Android Chrome). Use 4-Corner Camera mode instead.'
-        );
-        return;
-      }
-
       const mountEl = mountRef.current;
       const overlayEl = overlayRef.current;
       if (!mountEl || !overlayEl) return;
 
-      // Preload & crop exact 44" × 60" mat texture before opening XR session
-      const { canvas: matCanvas } = await loadCroppedMatCanvas(imageUrl);
-      if (disposedRef.current) return;
+      // Request XR session FIRST inside the user tap handler so Chrome keeps transient activation
+      const matCanvasPromise = loadCroppedMatCanvas(imageUrl);
 
       const sessionOptions: XRSessionInit = {
         requiredFeatures: ['hit-test'],
@@ -326,19 +336,30 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
         return;
       }
       sessionRef.current = session;
+      document.documentElement.classList.add('xr-ar-active');
+
+      const { canvas: matCanvas } = await matCanvasPromise;
+      if (disposedRef.current) {
+        session.end().catch(() => {});
+        return;
+      }
 
       const renderer = new THREE.WebGLRenderer({
         antialias: true,
         alpha: true,
+        premultipliedAlpha: true,
         powerPreference: 'high-performance'
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setClearColor(0x000000, 0);
+      renderer.setClearAlpha(0);
+      renderer.autoClear = true;
       renderer.xr.enabled = true;
       renderer.xr.setReferenceSpaceType('local');
       mountEl.innerHTML = '';
+      renderer.domElement.style.background = 'transparent';
       mountEl.appendChild(renderer.domElement);
       rendererRef.current = renderer;
 
@@ -466,6 +487,7 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
           }
         }
 
+        renderer.clear();
         renderer.render(scene, camera);
       });
     } catch (err) {
@@ -487,15 +509,26 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
     onClose();
   }, [cleanupXR, onClose]);
 
+  const handleSwitchTo2D = useCallback(() => {
+    cleanupXR();
+    onFallbackTo2D();
+  }, [cleanupXR, onFallbackTo2D]);
+
+  const isXRLive = xrState === 'scanning' || xrState === 'placed';
+
   return (
-    <div className="fixed inset-0 z-[95] bg-slate-950 text-white overflow-hidden select-none">
+    <div
+      className={`fixed inset-0 z-[95] text-white overflow-hidden select-none ${
+        isXRLive ? 'bg-transparent' : 'bg-slate-950'
+      }`}
+    >
       {/* Isolated WebGL / WebXR canvas mount */}
-      <div ref={mountRef} className="absolute inset-0" />
+      <div ref={mountRef} className="absolute inset-0 bg-transparent" />
 
       {/* DOM Overlay Root passed directly to Chrome WebXR */}
-      <div ref={overlayRef} className="fixed inset-0 pointer-events-none flex flex-col justify-between">
+      <div ref={overlayRef} className="fixed inset-0 bg-transparent pointer-events-none flex flex-col justify-between">
         {/* Top Bar (solid translucent scrim, no backdrop-filter over WebGL) */}
-        <div className="pointer-events-auto px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 bg-black/75 border-b border-white/10 flex items-center justify-between gap-3">
+        <div className="pointer-events-auto px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 bg-black/75 border-b border-white/10 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="font-display text-base font-bold text-white leading-tight truncate">
               World-Lock AR · {label}
@@ -504,14 +537,26 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
               {subtitle ? `${subtitle} · ` : ''}True scale 44" × 60"
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleExit}
-            aria-label="Close World-Lock AR"
-            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isXRLive && (
+              <button
+                type="button"
+                onClick={handleSwitchTo2D}
+                className="min-h-[40px] px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>4-Corner</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExit}
+              aria-label="Close World-Lock AR"
+              className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Center Status / Pre-Launch Cards */}
@@ -588,12 +633,26 @@ export const WebXRWorldAR: React.FC<WebXRWorldARProps> = ({
         {/* Quiet scanning banner */}
         {xrState === 'scanning' && (
           <div className="flex-1 flex flex-col justify-between">
-            <div className="flex justify-center pt-3 px-4">
-              <span className="px-3 py-1 rounded-md bg-black/75 text-[11px] font-medium text-slate-100">
+            <div className="flex flex-col items-center gap-2 pt-3 px-4">
+              <span className="px-3 py-1 rounded-md bg-black/75 text-[11px] font-medium text-slate-100 text-center">
                 {surfaceFound
                   ? 'Line up the white 44" × 60" frame and tap Place Layout'
                   : 'Slowly sweep your phone over your table surface'}
               </span>
+              {scanHint && (
+                <div className="pointer-events-auto max-w-xs rounded-xl bg-black/85 border border-white/15 px-3 py-2 text-center space-y-1.5">
+                  <p className="text-[11px] text-slate-200 leading-snug">
+                    If the camera stays black or won’t lock onto the table, try 4-Corner Camera mode.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSwitchTo2D}
+                    className="min-h-[34px] px-3 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold"
+                  >
+                    Switch to 4-Corner Camera
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="pointer-events-auto px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/80 border-t border-white/10">

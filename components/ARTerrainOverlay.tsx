@@ -56,8 +56,10 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraReqIdRef = useRef<number>(0);
 
   const [mode, setMode] = useState<ARMode>('2d');
+  const [xrChecked, setXrChecked] = useState<boolean>(false);
   const [xrAvailable, setXrAvailable] = useState<boolean>(false);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [imgDims, setImgDims] = useState<{ w: number; h: number }>({ w: 900, h: 1150 });
@@ -70,24 +72,36 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   const [cameraError, setCameraError] = useState<string>('');
   const [useFallbackBackdrop, setUseFallbackBackdrop] = useState<boolean>(false);
 
-  // Detect WebXR World-Lock AR capability (Android Chrome + ARCore)
+  // Detect WebXR World-Lock AR capability BEFORE opening getUserMedia so Android camera never locks twice
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setXrChecked(false);
+      return;
+    }
     let active = true;
     const checkXR = async () => {
       if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
-        if (active) setXrAvailable(false);
+        if (active) {
+          setXrAvailable(false);
+          setMode('2d');
+          setXrChecked(true);
+        }
         return;
       }
       try {
         const supported = await navigator.xr.isSessionSupported('immersive-ar');
         if (active) {
           setXrAvailable(supported);
-          if (supported) setMode('world');
+          setMode(supported ? 'world' : '2d');
+          setXrChecked(true);
         }
       } catch {
-        // E.g. SecurityError inside an embedded iframe: still expose button so user gets clear guidance
-        if (active) setXrAvailable(true);
+        // E.g. SecurityError inside an embedded iframe: fall back to 2D camera, keep button visible
+        if (active) {
+          setXrAvailable(true);
+          setMode('2d');
+          setXrChecked(true);
+        }
       }
     };
     void checkXR();
@@ -97,6 +111,7 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   }, [isOpen]);
 
   const stopCamera = useCallback(() => {
+    cameraReqIdRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach(track => track.stop());
       streamRef.current = null;
@@ -108,6 +123,8 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
 
   const startCamera = useCallback(async () => {
     stopCamera();
+    const reqId = cameraReqIdRef.current;
+
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraStatus('error');
       setCameraError('Camera streaming is unavailable in this browser.');
@@ -126,6 +143,13 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
         },
         audio: false
       });
+
+      // If mode switched, stopped, or closed while waiting for permission, release hardware camera immediately
+      if (cameraReqIdRef.current !== reqId) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -135,8 +159,11 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
           // iOS Safari may resolve play on metadata load
         }
       }
-      setCameraStatus('active');
+      if (cameraReqIdRef.current === reqId) {
+        setCameraStatus('active');
+      }
     } catch (err) {
+      if (cameraReqIdRef.current !== reqId) return;
       const message =
         err instanceof Error && err.name === 'NotAllowedError'
           ? 'Camera permission was denied. Allow camera access in your browser settings to align over your live table.'
@@ -174,16 +201,16 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
     };
   }, [isOpen, imageUrl, stopCamera, onClose]);
 
-  // Only hold rear camera stream while in 2D 4-corner mode so WebXR can claim it cleanly
+  // Only hold rear camera stream while in 2D 4-corner mode AFTER XR detection completes
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !xrChecked) return;
     if (mode === '2d') {
       void startCamera();
     } else {
       stopCamera();
       setCameraStatus('idle');
     }
-  }, [isOpen, mode, startCamera, stopCamera]);
+  }, [isOpen, xrChecked, mode, startCamera, stopCamera]);
 
   // Track stage size for exact pixel homography across rotations & resizes
   useEffect(() => {
