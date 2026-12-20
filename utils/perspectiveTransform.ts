@@ -174,3 +174,45 @@ export function computeHomographyMatrix3d(
 
   return `matrix3d(${vals.join(', ')})`;
 }
+
+/** Official 44" × 60" Warhammer 40k battlefield dimensions in meters. */
+export const BATTLEFIELD_WIDTH_M = 44 * 0.0254; // 1.1176 m
+export const BATTLEFIELD_LENGTH_M = 60 * 0.0254; // 1.5240 m
+
+/**
+ * Loads a layout image and crops it into a canvas matching the exact black
+ * 44" × 60" mat border so Three.js WebXR overlays align edge-to-edge.
+ */
+export async function loadCroppedMatCanvas(
+  imageUrl: string
+): Promise<{ canvas: HTMLCanvasElement; aspect: number }> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.crossOrigin = 'anonymous';
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not load terrain layout image.'));
+    el.src = imageUrl;
+  });
+
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const crop = getMatCropForImage(w, h);
+  const sx = Math.round(crop.x0 * w);
+  const sy = Math.round(crop.y0 * h);
+  const sw = Math.max(1, Math.round((crop.x1 - crop.x0) * w));
+  const sh = Math.max(1, Math.round((crop.y1 - crop.y0) * h));
+
+  const canvas = document.createElement('canvas');
+  // Keep crisp detail while staying well within mobile GPU texture limits
+  const maxDim = 1536;
+  const scale = Math.min(1, maxDim / Math.max(sw, sh));
+  canvas.width = Math.max(1, Math.round(sw * scale));
+  canvas.height = Math.max(1, Math.round(sh * scale));
+
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  }
+  return { canvas, aspect: sw / sh };
+}
+

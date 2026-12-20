@@ -6,7 +6,8 @@ import {
   RotateCw,
   RotateCcw,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Crosshair
 } from 'lucide-react';
 import {
   Quad,
@@ -17,6 +18,7 @@ import {
   computeHomographyMatrix3d,
   getMatCropForImage
 } from '../utils/perspectiveTransform';
+import { WebXRWorldAR } from './WebXRWorldAR';
 
 interface ARTerrainOverlayProps {
   isOpen: boolean;
@@ -27,6 +29,7 @@ interface ARTerrainOverlayProps {
 }
 
 type CameraStatus = 'idle' | 'requesting' | 'active' | 'error';
+type ARMode = '2d' | 'world';
 
 const OPACITY_STORAGE_KEY = 'battleforge_ar_opacity';
 const PIN_LABELS = ['TL', 'TR', 'BR', 'BL'] as const;
@@ -54,6 +57,8 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const [mode, setMode] = useState<ARMode>('2d');
+  const [xrAvailable, setXrAvailable] = useState<boolean>(false);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [imgDims, setImgDims] = useState<{ w: number; h: number }>({ w: 900, h: 1150 });
   const [quad, setQuad] = useState<Quad>(() => createDefaultQuad());
@@ -64,6 +69,32 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('idle');
   const [cameraError, setCameraError] = useState<string>('');
   const [useFallbackBackdrop, setUseFallbackBackdrop] = useState<boolean>(false);
+
+  // Detect WebXR World-Lock AR capability (Android Chrome + ARCore)
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    const checkXR = async () => {
+      if (!navigator.xr || typeof navigator.xr.isSessionSupported !== 'function') {
+        if (active) setXrAvailable(false);
+        return;
+      }
+      try {
+        const supported = await navigator.xr.isSessionSupported('immersive-ar');
+        if (active) {
+          setXrAvailable(supported);
+          if (supported) setMode('world');
+        }
+      } catch {
+        // E.g. SecurityError inside an embedded iframe: still expose button so user gets clear guidance
+        if (active) setXrAvailable(true);
+      }
+    };
+    void checkXR();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -117,11 +148,12 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
     }
   }, [stopCamera]);
 
-  // Reset state & start rear camera when opening; always clean up tracks on close
+  // Reset layout state when opening or switching layouts; handle Escape key
   useEffect(() => {
     if (!isOpen) {
       stopCamera();
       setCameraStatus('idle');
+      setMode('2d');
       return;
     }
 
@@ -130,7 +162,6 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
     setIsLocked(false);
     setActivePin(null);
     setUseFallbackBackdrop(false);
-    void startCamera();
 
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -141,7 +172,18 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
       window.removeEventListener('keydown', handleKey);
       stopCamera();
     };
-  }, [isOpen, imageUrl, startCamera, stopCamera, onClose]);
+  }, [isOpen, imageUrl, stopCamera, onClose]);
+
+  // Only hold rear camera stream while in 2D 4-corner mode so WebXR can claim it cleanly
+  useEffect(() => {
+    if (!isOpen) return;
+    if (mode === '2d') {
+      void startCamera();
+    } else {
+      stopCamera();
+      setCameraStatus('idle');
+    }
+  }, [isOpen, mode, startCamera, stopCamera]);
 
   // Track stage size for exact pixel homography across rotations & resizes
   useEffect(() => {
@@ -255,6 +297,20 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
   };
 
   if (!isOpen) return null;
+
+  if (mode === 'world') {
+    return (
+      <WebXRWorldAR
+        label={label}
+        imageUrl={imageUrl}
+        subtitle={subtitle}
+        opacity={opacity}
+        onOpacityChange={handleOpacityChange}
+        onClose={onClose}
+        onFallbackTo2D={() => setMode('2d')}
+      />
+    );
+  }
 
   const polygonPoints = pixelQuad.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const activePoint: Point2D | null = activePin !== null ? pixelQuad[activePin] : null;
@@ -450,14 +506,29 @@ export const ARTerrainOverlay: React.FC<ARTerrainOverlayProps> = ({
             {subtitle ? `${subtitle} · ` : ''}44" × 60" mat
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close AR alignment"
-          className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {xrAvailable && (
+            <button
+              type="button"
+              onClick={() => {
+                stopCamera();
+                setMode('world');
+              }}
+              className="min-h-[40px] px-2.5 rounded-xl bg-war-red hover:bg-red-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+            >
+              <Crosshair className="w-3.5 h-3.5 shrink-0" />
+              <span>World AR</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close AR alignment"
+            className="w-11 h-11 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Quiet contextual guidance when unlocked */}
